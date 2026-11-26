@@ -1,5 +1,6 @@
 services:
   app:
     environment:
+      SUPPORTPILOT_LIVE_CHAT: "1"
       SUPPORTPILOT_LIVE_VOICE: "1"
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in the repository-root .env}

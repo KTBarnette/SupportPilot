@@ -1,0 +1,326 @@
+import os
+import secrets
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from .voice_provider import bounded_text
+
+SESSION_SECONDS = 1800
+JOURNAL_SIZE = 256
+HISTORY_SIZE = 60
+CONTEXT_SIZE = 6
+
+
+@dataclass(frozen=True)
+class Start:
+    accepted: bool
+    superseded: UUID | None = None
+    duplicate: bool = False
+
+
+class SessionUnavailable(Exception):
+    pass
+
+
+class BudgetExhausted(Exception):
+    pass
+
+
+@asynccontextmanager
+async def connect():
+    async with await psycopg.AsyncConnection.connect(
+        os.environ["DATABASE_URL"],
+        connect_timeout=2,
+        options="-c statement_timeout=2000",
+        row_factory=dict_row,
+    ) as db:
+        yield db
+
+
+async def one(db, query, args=()):
+    return await (await db.execute(query, args)).fetchone()
+
+
+async def rows(db, query, args=()):
+    return await (await db.execute(query, args)).fetchall()
+
+
+async def event(db, token, turn, kind, payload):
+    seq = await one(
+        db,
+        """
+        UPDATE support_sessions SET sequence = sequence + 1 WHERE id = %s
+        RETURNING sequence
+    """,
+        (token,),
+    )
+    await db.execute(
+        """
+        INSERT INTO support_events(session_id, sequence, turn_id, modality, type, payload)
+        VALUES (%s, %s, %s, %s, %s, %s)
+    """,
+        (token, seq["sequence"], turn["id"], turn["modality"], kind, Jsonb(payload)),
+    )
+    if seq["sequence"] > JOURNAL_SIZE:
+        await db.execute(
+            "DELETE FROM support_events WHERE session_id=%s AND sequence <= %s",
+            (token, seq["sequence"] - JOURNAL_SIZE),
+        )
+
+
+async def active(db, token):
+    turn = await one(
+        db,
+        """
+        SELECT id, modality, draft, lease_until > now() AS live
+        FROM support_turns WHERE session_id=%s AND status='running'
+    """,
+        (token,),
+    )
+    if turn and not turn["live"]:
+        await terminal(
+            db,
+            token,
+            turn,
+            "failed",
+            "The turn expired. Send a new message to continue.",
+        )
+        return None
+    return turn
+
+
+async def lock_session(db, token):
+    return await one(
+        db,
+        """
+        SELECT id FROM support_sessions WHERE id=%s AND expires_at > now() FOR UPDATE
+    """,
+        (token,),
+    )
+
+
+async def extend_session(db, token):
+    await db.execute(
+        "UPDATE support_sessions SET expires_at=now() + %s * interval '1 second' WHERE id=%s",
+        (SESSION_SECONDS, token),
+    )
+
+
+async def history(db, token, limit=HISTORY_SIZE):
+    return await rows(
+        db,
+        """
+        SELECT role, content FROM (
+            SELECT id, role, content FROM support_messages
+            WHERE session_id=%s ORDER BY id DESC LIMIT %s
+        ) ordered ORDER BY id
+    """,
+        (token, limit),
+    )
+
+
+async def message(db, token, turn, role, text):
+    data = {"role": role, "content": text}
+    await db.execute(
+        """
+        INSERT INTO support_messages(session_id, role, content) VALUES (%s, %s, %s)
+    """,
+        (token, role, text),
+    )
+    await db.execute(
+        """
+        DELETE FROM support_messages WHERE session_id=%s AND id < (
+            SELECT id FROM support_messages WHERE session_id=%s ORDER BY id DESC OFFSET %s LIMIT 1
+        )
+    """,
+        (token, token, HISTORY_SIZE - 1),
+    )
+    await event(db, token, turn, "message", data)
+
+
+async def terminal(db, token, turn, status, detail=""):
+    await db.execute(
+        """
+        UPDATE support_turns SET status=%s, draft='' WHERE session_id=%s AND id=%s
+    """,
+        (status, token, turn["id"]),
+    )
+    await event(db, token, turn, status, {"message": detail})
+
+
+class PostgresSessions:
+    async def ensure(self, token):
+        async with connect() as db:
+            if not await lock_session(db, token):
+                # Serialize admission and cleanup across independently connected clients.
+                await db.execute("SELECT pg_advisory_xact_lock(876502)")
+                await db.execute(
+                    "DELETE FROM support_sessions WHERE expires_at <= now()"
+                )
+                count = await one(db, "SELECT count(*) FROM support_sessions")
+                if count["count"] >= 64:
+                    raise SessionUnavailable
+                token = secrets.token_urlsafe(32)
+                await db.execute(
+                    "INSERT INTO support_sessions(id, expires_at) VALUES (%s, now() + %s * interval '1 second')",
+                    (token, SESSION_SECONDS),
+                )
+            else:
+                await extend_session(db, token)
+            return token, await self._snapshot(db, token)
+
+    async def _snapshot(self, db, token):
+        turn = await active(db, token)
+        seq = await one(
+            db, "SELECT sequence FROM support_sessions WHERE id=%s", (token,)
+        )
+        return {
+            "history": await history(db, token),
+            "cursor": seq["sequence"],
+            "active": {
+                "id": str(turn["id"]),
+                "modality": turn["modality"],
+                "draft": turn["draft"],
+            }
+            if turn
+            else None,
+        }
+
+    async def snapshot(self, token):
+        async with connect() as db:
+            if not await lock_session(db, token):
+                return None
+            return await self._snapshot(db, token)
+
+    async def begin(self, token, turn_id, modality, text=None):
+        async with connect() as db:
+            if not await lock_session(db, token):
+                return Start(False)
+            await extend_session(db, token)
+            duplicate = await one(
+                db,
+                """
+                SELECT id FROM support_turns WHERE session_id=%s AND id=%s
+            """,
+                (token, turn_id),
+            )
+            if duplicate:
+                return Start(True, duplicate=True)
+            if modality == "chat":
+                reserved = await one(
+                    db,
+                    """
+                    UPDATE m1_voice_budget SET chat_reservations=chat_reservations+1
+                    WHERE singleton AND reservations * 30 + chat_reservations < 900
+                    RETURNING chat_reservations
+                """,
+                )
+                if not reserved:
+                    raise BudgetExhausted
+            old = await active(db, token)
+            if old:
+                await terminal(
+                    db, token, old, "cancelled", "A new turn replaced this reply."
+                )
+            await db.execute(
+                """
+                INSERT INTO support_turns(session_id, id, modality, status, lease_until)
+                VALUES (%s, %s, %s, 'running', now() + %s * interval '1 second')
+            """,
+                (token, turn_id, modality, 75 if modality == "voice" else 20),
+            )
+            turn = {"id": turn_id, "modality": modality}
+            await event(db, token, turn, "started", {})
+            if text:
+                await message(db, token, turn, "user", text)
+            return Start(True, old["id"] if old else None)
+
+    async def _current(self, db, token, turn_id):
+        if await lock_session(db, token):
+            turn = await active(db, token)
+            if turn and turn["id"] == turn_id:
+                return turn
+        return None
+
+    async def context(self, token, turn_id, text=None):
+        async with connect() as db:
+            turn = await self._current(db, token, turn_id)
+            if turn:
+                if text:
+                    await message(db, token, turn, "user", text)
+                return [
+                    {"role": item["role"], "content": bounded_text(item["content"])}
+                    for item in await history(db, token, CONTEXT_SIZE)
+                ]
+        return None
+
+    async def delta(self, token, turn_id, chunk):
+        async with connect() as db:
+            turn = await self._current(db, token, turn_id)
+            if not turn:
+                return False
+            await db.execute(
+                """
+                UPDATE support_turns SET draft=draft || %s WHERE session_id=%s AND id=%s
+            """,
+                (chunk, token, turn_id),
+            )
+            await event(db, token, turn, "delta", {"text": chunk})
+            return True
+
+    async def finish(self, token, turn_id, status, text=""):
+        async with connect() as db:
+            turn = await self._current(db, token, turn_id)
+            if not turn:
+                return False
+            if status == "completed":
+                if text:
+                    await message(db, token, turn, "assistant", text)
+                text = ""
+            await terminal(db, token, turn, status, text)
+            return True
+
+    async def journal(self, token, cursor):
+        async with connect() as db:
+            session = await one(
+                db,
+                """
+                SELECT sequence FROM support_sessions WHERE id=%s AND expires_at > now()
+            """,
+                (token,),
+            )
+            if not session:
+                return None, False
+            # On an expired lease, close it once under the same lock as a writer.
+            expired = await one(
+                db,
+                """
+                SELECT id FROM support_turns
+                WHERE session_id=%s AND status='running' AND lease_until <= now()
+            """,
+                (token,),
+            )
+            if expired and await lock_session(db, token):
+                await active(db, token)
+            latest = session["sequence"]
+            if cursor > latest or cursor < latest - JOURNAL_SIZE:
+                return [], True
+            pending = await rows(
+                db,
+                """
+                SELECT sequence, turn_id, modality, type, payload, created_at FROM support_events
+                WHERE session_id=%s AND sequence > %s ORDER BY sequence LIMIT 64
+            """,
+                (token, cursor),
+            )
+            if pending and pending[0]["sequence"] != cursor + 1:
+                return [], True
+            return pending, False
+
+
+store = PostgresSessions()

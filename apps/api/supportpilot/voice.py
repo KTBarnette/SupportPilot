@@ -3,24 +3,26 @@ import base64
 import json
 import logging
 import os
-import secrets
-import time
-from collections import deque
 from contextlib import suppress
-from dataclasses import dataclass, field
+from uuid import uuid4
 
 import psycopg
 from fastapi import (
     APIRouter,
-    HTTPException,
-    Request,
-    Response,
     WebSocket,
     WebSocketDisconnect,
 )
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import WebSocketException
 
+from . import session_store as state
+from .conversation import (
+    COOKIE,
+    interrupt_worker,
+    local_origin,
+    start_worker,
+    voice_enabled,
+)
 from .voice_playback import PlaybackError, synthesize
 from .voice_provider import (
     SAMPLE_RATE,
@@ -34,15 +36,11 @@ from .voice_provider import (
 
 router = APIRouter()
 logger = logging.getLogger("uvicorn.error")
-COOKIE = "supportpilot_session"
-SESSION_SECONDS = 1_800
-MAX_SESSIONS = 64
 CONNECTION_SECONDS = 75
 MAX_TURNS = 6
 MAX_AUDIO_BYTES = 60 * SAMPLE_RATE * 2
 MAX_TURN_BYTES = 13 * SAMPLE_RATE * 2
 MIN_TURN_BYTES = SAMPLE_RATE * 2 // 5
-LOCAL_HOSTS = {"127.0.0.1:8765", "localhost:8765"}
 TRANSCRIPT_EVENT = "conversation.item.input_audio_transcription."
 
 
@@ -54,54 +52,7 @@ class VoiceProtocolError(Exception):
     pass
 
 
-@dataclass
-class Session:
-    expires_at: float
-    messages: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=6))
-
-    def add(self, role: str, text: str) -> None:
-        self.messages.append({"role": role, "content": text})
-
-
-sessions: dict[str, Session] = {}
 voice_slot = asyncio.Lock()
-
-
-def local_origin(headers) -> bool:
-    host = headers.get("host")
-    return host in LOCAL_HOSTS and headers.get("origin") == f"http://{host}"
-
-
-def voice_enabled() -> bool:
-    return os.getenv("SUPPORTPILOT_LIVE_VOICE") == "1" and bool(
-        os.getenv("OPENAI_API_KEY")
-    )
-
-
-@router.post("/api/sessions")
-async def session(request: Request, response: Response) -> dict:
-    if not local_origin(request.headers):
-        raise HTTPException(403, "Origin denied.")
-    if not voice_enabled():
-        raise HTTPException(503, "Live voice is disabled.")
-    now = time.monotonic()
-    for token in list(sessions):
-        if sessions[token].expires_at <= now:
-            del sessions[token]
-    token = request.cookies.get(COOKIE)
-    current = sessions.get(token)
-    if current is None:
-        if len(sessions) >= MAX_SESSIONS:
-            raise HTTPException(429, "Session capacity reached.")
-        token = secrets.token_urlsafe(32)
-        current = Session(now + SESSION_SECONDS)
-        sessions[token] = current
-    current.expires_at = now + SESSION_SECONDS
-    response.set_cookie(
-        COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict"
-    )
-    response.headers["Cache-Control"] = "no-store"
-    return {"history": list(current.messages)}
 
 
 async def reserve_voice() -> bool:
@@ -113,7 +64,7 @@ async def reserve_voice() -> bool:
     ) as db:
         cursor = await db.execute(
             "UPDATE m1_voice_budget SET reservations = reservations + 1 "
-            "WHERE singleton AND reservations < 30 RETURNING reservations"
+            "WHERE singleton AND reservations * 30 + chat_reservations <= 870 RETURNING reservations"
         )
         return await cursor.fetchone() is not None
 
@@ -124,12 +75,13 @@ class VoiceConnection:
         browser: WebSocket,
         upstream: ClientConnection,
         provider: OpenAIVoice,
-        current: Session,
+        token: str,
     ):
         self.browser = browser
         self.upstream = upstream
         self.provider = provider
-        self.session = current
+        self.token = token
+        self.turn_id = None
         self.generation = 0
         self.total_bytes = 0
         self.turn_bytes = 0
@@ -171,6 +123,12 @@ class VoiceConnection:
                     self.answer_task.cancel()
                     await asyncio.gather(self.answer_task, return_exceptions=True)
                     self.answer_task = None
+                turn_id = uuid4()
+                started = await state.store.begin(self.token, turn_id, "voice")
+                if not started.accepted:
+                    raise VoiceLimit("Your session expired. Reconnect to continue.")
+                interrupt_worker(self.token, started.superseded)
+                self.turn_id = turn_id
                 self.phase = "recording"
                 self.turn_bytes = 0
                 self.item_id = None
@@ -183,7 +141,9 @@ class VoiceConnection:
             else:
                 raise VoiceProtocolError
 
-    async def generate(self, generation: int, messages: list[dict[str, str]]) -> None:
+    async def generate(
+        self, generation: int, turn_id, messages: list[dict[str, str]]
+    ) -> None:
         await self.emit("answer_request", generation=generation)
         logger.info("voice_turn generation=%d stage=answer_attempted", generation)
         try:
@@ -204,6 +164,7 @@ class VoiceConnection:
                     )
                 elif exc.reason in {"rate_limit", "upstream"}:
                     message += " Wait briefly before trying again."
+                await state.store.finish(self.token, turn_id, "failed", message)
                 await self.emit(
                     "turn_error",
                     generation=generation,
@@ -211,8 +172,9 @@ class VoiceConnection:
                     reason=exc.reason,
                 )
             return
-        if generation == self.generation:
-            self.session.add("assistant", answer.text)
+        if generation == self.generation and await state.store.finish(
+            self.token, turn_id, "completed", answer.text
+        ):
             await self.emit(
                 "answer",
                 generation=generation,
@@ -243,16 +205,21 @@ class VoiceConnection:
 
     async def finish_transcript(self, text: str) -> None:
         generation = self.generation
+        turn_id = self.turn_id
         self.finished_items.add(self.item_id)
         text = bounded_text(text)
-        if text:
-            self.session.add("user", text)
-        # Permit the next start once final reaches the client.
+        messages = (
+            await state.store.context(self.token, turn_id, text) if text else None
+        )
+        if not text:
+            await state.store.finish(
+                self.token, turn_id, "failed", "No speech transcribed."
+            )
         self.phase = "idle"
-        await self.emit("final", generation=generation, text=text)
-        if text and generation == self.generation:
-            self.answer_task = asyncio.create_task(
-                self.generate(generation, list(self.session.messages))
+        await self.emit("final", generation=generation, text=text if messages else "")
+        if messages and generation == self.generation:
+            self.answer_task = start_worker(
+                self.token, turn_id, self.generate(generation, turn_id, messages)
             )
 
     async def from_provider(self) -> None:
@@ -287,7 +254,10 @@ class VoiceConnection:
         raise VoiceProviderError
 
     async def run(self) -> None:
-        await self.emit("ready", history=list(self.session.messages))
+        snapshot = await state.store.snapshot(self.token)
+        if snapshot is None:
+            raise VoiceLimit("Your session expired. Reconnect to continue.")
+        await self.emit("ready", history=snapshot["history"])
         readers = [
             asyncio.create_task(reader())
             for reader in (self.from_browser, self.from_provider)
@@ -302,6 +272,11 @@ class VoiceConnection:
             for task in readers:
                 task.cancel()
             await asyncio.gather(*readers, return_exceptions=True)
+            if self.turn_id is not None:
+                with suppress(psycopg.Error):
+                    await state.store.finish(
+                        self.token, self.turn_id, "cancelled", "Voice disconnected."
+                    )
 
 
 def bounded_text_delta(text: str) -> str:
@@ -311,13 +286,16 @@ def bounded_text_delta(text: str) -> str:
 
 @router.websocket("/api/voice")
 async def voice(browser: WebSocket) -> None:
-    current = sessions.get(browser.cookies.get(COOKIE))
-    if (
-        not local_origin(browser.headers)
-        or current is None
-        or current.expires_at <= time.monotonic()
-    ):
+    token = browser.cookies.get(COOKIE)
+    if not local_origin(browser.headers) or not token:
         await browser.close(code=1008)
+        return
+    try:
+        if await state.store.snapshot(token) is None:
+            await browser.close(code=1008)
+            return
+    except (psycopg.Error, KeyError):
+        await browser.close(code=1011)
         return
     await browser.accept()
     error = None
@@ -334,7 +312,7 @@ async def voice(browser: WebSocket) -> None:
             provider = OpenAIVoice(os.environ["OPENAI_API_KEY"])
             async with asyncio.timeout(CONNECTION_SECONDS):
                 async with provider.transcription() as upstream:
-                    await VoiceConnection(browser, upstream, provider, current).run()
+                    await VoiceConnection(browser, upstream, provider, token).run()
         finally:
             voice_slot.release()
     except (WebSocketDisconnect, OSError):

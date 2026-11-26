@@ -38,3 +38,88 @@ li {
 li strong {
   display: block;
 }
+
+.support {
+  max-width: 48rem;
+  margin: 3rem auto;
+}
+
+.support header p {
+  color: color-mix(in srgb, currentColor 70%, transparent);
+}
+
+.chat {
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+
+.messages {
+  min-height: 11rem;
+  max-height: 48vh;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: 1rem;
+}
+
+.messages li {
+  max-width: min(100%, 39rem);
+  margin: 0 0 0.85rem;
+  padding: 0.6rem 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.messages li[data-role="user"] {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 0.5rem;
+}
+
+.messages strong {
+  font-size: 0.875rem;
+  margin-bottom: 0.3rem;
+}
+
+.chat-status,
+.chat form {
+  padding: 0.65rem 1rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.chat-status,
+.chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.chat-status {
+  font-size: 0.9rem;
+}
+
+.chat label {
+  display: block;
+  margin-bottom: 0.4rem;
+}
+
+.chat textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  padding: 0.6rem;
+  margin-bottom: 0.5rem;
+  resize: vertical;
+}
+
+.support section[aria-label="Voice feasibility test"] {
+  margin-top: 1rem;
+}
+
+@media (max-width: 35rem) {
+  .support {
+    margin-top: 1.25rem;
+    padding-inline: 0.75rem;
+  }
+}
