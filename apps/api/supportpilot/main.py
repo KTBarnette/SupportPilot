@@ -29,8 +29,16 @@ def readiness(response: Response) -> dict[str, str]:
                 if connection.execute(
                     """
                     SELECT 1 FROM pg_extension WHERE extname = 'vector'
-                    AND to_regclass('support_sessions') IS NOT NULL
-                    AND to_regclass('support_policy_seeds') IS NOT NULL
+                    AND NOT EXISTS (
+                        SELECT 1 FROM unnest(ARRAY[
+                            'm1_voice_budget', 'support_sessions', 'support_turns',
+                            'support_messages', 'support_events', 'support_policy_seeds',
+                            'support_policy_catalog', 'support_policy_bindings',
+                            'support_policy_accounts', 'support_policy_revisions',
+                            'support_policy_chunks',
+                            'support_policy_embeddings', 'support_policy_facts'
+                        ]) AS required(name) WHERE to_regclass(format('%I.%I', current_schema(), required.name)) IS NULL
+                    )
                     """
                 ).fetchone():
                     return {"status": "ready"}
