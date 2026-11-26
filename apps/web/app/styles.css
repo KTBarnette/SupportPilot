@@ -12,3 +12,29 @@ main {
   max-width: 38rem;
   padding: 0 1.5rem;
 }
+
+button {
+  font: inherit;
+  padding: 0.55rem 0.9rem;
+}
+
+.waveform {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 42px;
+}
+
+.waveform span {
+  width: 5px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+li {
+  margin-block: 0.65rem;
+}
+
+li strong {
+  display: block;
+}

@@ -12,3 +12,20 @@
 | Public smoke | Fresh browser on authorized HTTPS deploy. Check URL, readiness, chat streaming, voice, interruption, synthetic receipt, and reviewer links. Record tested commit and environment. |
 
 Default CI uses no AI credentials and reports deterministic results. Record manual and live validation independently with revision, command or procedure, date, environment, result, and evidence reference.
+
+## M1 voice feasibility
+
+Run the automated checks on the default Compose stack. `tests/test_voice.py` substitutes a synthetic provider and covers origin, budget denial, transcript matching, cancellation, session isolation, and reconnect. `voice.spec.ts` uses an oscillator for browser capture, a mocked WebSocket, and a speech synthesis stub. CI also verifies the budget migration on a fresh PostgreSQL database.
+
+For a separate live provider check from the repository root on macOS, start the live Compose override and generate two synthetic speech files. The script submits paced PCM through the app over loopback, verifies captions before each commit, and checks color recall through a second connection. It reserves two connections.
+
+```sh
+mkdir -p artifacts/m1-voice
+say -v Samantha 'My fictional reference color is blue. Please remember the color blue.' -o artifacts/m1-voice/first.aiff
+say -v Samantha 'What is my fictional reference color? Please repeat the color.' -o artifacts/m1-voice/second.aiff
+afconvert -f WAVE -d LEI16@24000 -c 1 artifacts/m1-voice/first.aiff artifacts/m1-voice/first.wav
+afconvert -f WAVE -d LEI16@24000 -c 1 artifacts/m1-voice/second.aiff artifacts/m1-voice/second.wav
+uv run --project apps/api --locked python apps/api/tests/live_voice_smoke.py artifacts/m1-voice/first.wav artifacts/m1-voice/second.wav
+```
+
+For the physical gate, use desktop Chrome at the loopback address. Record Chrome version, input and output setup, permission result, waveform activity, caption appearance while speaking, final transcript, and audible reply. Speak over five consecutive replies and record the on-screen delay from detected speech to the cancellation call for each. Separately note whether the sound stopped promptly and whether the next utterance received a clean answer. Repeat the interruption procedure with speakers and a headset, and check recall after stopping and restarting voice. Keep logs and spoken material synthetic. Record skipped device or Safari checks as gaps.

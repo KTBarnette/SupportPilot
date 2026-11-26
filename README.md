@@ -4,7 +4,7 @@ SupportPilot is a technical assessment for a fictional B2B SaaS support agent. T
 
 ## Status
 
-M1 foundation candidate. The application currently serves a static Next.js page and FastAPI health and readiness endpoints. Chat, retrieval, live voice, deployment, and the Loom remain pending.
+M1 foundation and voice candidate. The local app serves FastAPI health and readiness endpoints and an opt-in browser voice experiment. The M1 gate remains open. Chat, retrieval, deployment, and the Loom remain pending.
 
 ## Run locally
 
@@ -25,6 +25,32 @@ For component checks, use Node from `.node-version`, Python from `.python-versio
 ```
 
 The Playwright smoke expects the Compose stack to be running. GitHub Actions checks repository hygiene, scans for secrets, audits dependencies, and runs the locked builds and tests. These checks require no paid provider credentials. Live provider and hardware tests have separate acceptance evidence.
+
+## Run the local voice experiment
+
+Set `OPENAI_API_KEY` in the ignored repository-root `.env` with mode `600`. Only the explicit live override passes the key into the backend container at runtime. The local frontend connects to FastAPI on the same origin. Use synthetic speech exclusively.
+
+If you have an existing Compose database from before the voice migration, run the following once while the database is up. It preserves the existing budget counter.
+
+```sh
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/002_voice_budget.sql
+```
+
+```sh
+docker compose -f compose.yml -f compose.voice.yml up --build --wait
+```
+
+Open http://127.0.0.1:8765 in desktop Chrome. Select **Start voice**, permit microphone access, and use a fictional reference color. The microphone waveform tracks audio energy, live captions appear during speech, and a local English system voice plays the reply when available. Speak during playback to interrupt it. Stop and restart voice, then ask for the color to check that the same browser session retains context.
+
+The experiment uses one upstream connection at a time, at most 75 seconds per connection, 60 seconds of submitted audio, and six answer attempts. PostgreSQL reserves $0.03 before each connection and denies connection 31, for a $0.90 total reservation ceiling per retained database. Reservations are estimates and are kept through failures and reconnects. Keep the database volume during the experiment. The six latest bounded messages stay in process memory for this spike and are lost on app restart or session expiry.
+
+Stop voice in the browser when finished. To return to the default credential-free app and retain the local database, run:
+
+```sh
+docker compose up --wait
+```
+
+See the [test plan](TEST_PLAN.md#m1-voice-feasibility) for the synthetic live smoke and physical Chrome procedure.
 
 ## Planning documents
 

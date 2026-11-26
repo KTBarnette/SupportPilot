@@ -10,6 +10,7 @@ services:
     volumes:
       - database:/var/lib/postgresql/data
       - ./migrations/001_enable_vector.sql:/docker-entrypoint-initdb.d/001_enable_vector.sql:ro
+      - ./migrations/002_voice_budget.sql:/docker-entrypoint-initdb.d/002_voice_budget.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "supportpilot_local", "-d", "supportpilot"]
       interval: 2s

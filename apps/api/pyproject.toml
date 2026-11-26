@@ -4,8 +4,10 @@ version = "0.1.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "fastapi",
+    "httpx>=0.28,<1",
     "psycopg[binary]",
     "uvicorn",
+    "websockets>=15,<17",
 ]
 
 [dependency-groups]

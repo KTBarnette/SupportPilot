@@ -21,4 +21,4 @@ COPY --from=api-build /app/.venv /app/.venv
 COPY --from=web /build/out /app/static
 COPY apps/api/supportpilot /app/supportpilot
 USER 10001
-CMD ["/app/.venv/bin/uvicorn", "supportpilot.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["/app/.venv/bin/uvicorn", "supportpilot.main:app", "--host", "0.0.0.0", "--port", "8080", "--ws-max-size", "8192", "--ws-max-queue", "8", "--ws-per-message-deflate", "false"]

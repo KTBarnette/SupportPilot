@@ -109,6 +109,10 @@ jobs:
         run: |
           result=$(docker compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot -c "SELECT '[1,0]'::vector <=> '[1,0]'::vector;")
           test "$result" = 0
+      - name: Verify voice budget migration on a fresh database
+        run: |
+          result=$(docker compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot -c 'SELECT reservations FROM m1_voice_budget WHERE singleton;')
+          test "$result" = 0
       - name: Install Chromium and run Playwright
         working-directory: apps/web
         run: |
