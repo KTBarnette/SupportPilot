@@ -4,7 +4,7 @@ SupportPilot is a technical assessment for a fictional B2B SaaS support agent. T
 
 ## Status
 
-M1 foundation and voice candidate. The local app serves FastAPI health and readiness endpoints and an opt-in browser voice experiment. The M1 gate remains open. Chat, retrieval, deployment, and the Loom remain pending.
+M1 voice feasibility passed and merged at `1aabcf1`. M2 adds streaming chat and a shared PostgreSQL conversation. Retrieval, tools, deployment, and the Loom remain future milestones.
 
 ## Run locally
 
@@ -26,23 +26,24 @@ For component checks, use Node from `.node-version`, Python from `.python-versio
 
 The Playwright smoke expects the Compose stack to be running. GitHub Actions checks repository hygiene, scans for secrets, audits dependencies, and runs the locked builds and tests. These checks require no paid provider credentials. Live provider and hardware tests have separate acceptance evidence.
 
-## Run the local voice experiment
+## Run live chat and voice
 
 Set `OPENAI_API_KEY` in the ignored repository-root `.env` with mode `600`. Only the explicit live override passes the key into the backend container at runtime. The local frontend connects to FastAPI on the same origin. Use synthetic speech exclusively.
 
-If you have an existing Compose database from before the voice migration, run the following once while the database is up. It preserves the existing budget counter.
+For an existing Compose database, apply the additive migrations while the database is up. The commands preserve the existing reservation counter and stored conversations.
 
 ```sh
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/002_voice_budget.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/003_shared_sessions.sql
 ```
 
 ```sh
 docker compose -f compose.yml -f compose.voice.yml up --build --wait
 ```
 
-Open http://127.0.0.1:8765 in desktop Chrome. Select **Start voice**, permit microphone access, and use a fictional reference color. The microphone waveform tracks audio energy, live captions appear during speech, and the local eSpeak NG engine generates replies for browser playback. Speak during playback to interrupt it. Open **Voice diagnostics** to see the negotiated microphone settings and the browser render and turn timing. Stop and restart voice, then ask for the color to check that the same browser session retains context.
+Open http://127.0.0.1:8765 in desktop Chrome. Send a chat message to see the response arrive incrementally, or select **Start voice**, permit microphone access, and use a fictional reference color. The microphone waveform tracks audio energy, live captions appear during speech, and the local eSpeak NG engine generates replies for browser playback. Speak during playback to interrupt it. Open **Voice diagnostics** to see the negotiated microphone settings and the browser render and turn timing. Stop and restart voice, then ask for the color to check that the same browser session retains context.
 
-The experiment uses one upstream connection at a time, at most 75 seconds per connection, 60 seconds of submitted audio, and six answer attempts. PostgreSQL reserves $0.03 before each connection and denies connection 31, for a $0.90 total reservation ceiling per retained database. Reservations are per connection and are kept through failures, cancellations and reconnects. Answer failures within an open connection consume no additional reservation. Keep the database volume during the experiment. The six latest bounded messages stay in process memory for this spike and are lost on app restart or session expiry.
+Voice permits one upstream connection at a time, up to 75 seconds, 60 seconds of submitted audio, and six turns. PostgreSQL reserves $0.03 for a voice connection and $0.001 for a chat turn against one $0.90 ceiling per retained database. Reservations persist through cancellation and failures. The browser session lasts 30 minutes and can display its latest 60 messages after refresh or app restart. Both modalities use the same six most recent bounded messages as model context. Keep the database volume to preserve conversation and reservations.
 
 Stop voice in the browser when finished. To return to the default credential-free app and retain the local database, run:
 

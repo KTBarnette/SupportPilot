@@ -5,9 +5,11 @@ import psycopg
 from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 
+from .conversation import router as conversation_router
 from .voice import router as voice_router
 
 app = FastAPI(title="SupportPilot", docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(conversation_router)
 app.include_router(voice_router)
 
 

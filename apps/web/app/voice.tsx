@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 type Message = { role: "user" | "assistant"; content: string };
 type WorkletEvent =
@@ -39,13 +39,14 @@ function release(capture: Capture) {
   if (capture.context) void capture.context.close().catch(() => {});
 }
 
-export default function Voice() {
+export type VoiceHandle = { stop: () => void };
+
+export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice_enabled?: boolean } | null>; ref: Ref<VoiceHandle> }) {
   const active = useRef<Capture | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [status, setStatus] = useState("Voice off");
   const [caption, setCaption] = useState("");
   const [answerNote, setAnswerNote] = useState("");
-  const [history, setHistory] = useState<Message[]>([]);
   const [wave, setWave] = useState<number[]>(Array(24).fill(0));
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [microphone, setMicrophone] = useState("");
@@ -59,6 +60,8 @@ export default function Voice() {
     setWave(Array(24).fill(0));
     setStatus(message);
   }
+
+  useImperativeHandle(ref, () => ({ stop: () => stop() }));
 
   useEffect(() => () => {
     const capture = active.current;
@@ -85,16 +88,12 @@ export default function Voice() {
     }
 
     try {
-      const response = await fetch("/api/sessions", { method: "POST" });
+      const snapshot = await refresh();
       if (active.current !== capture) return;
-      if (!response.ok) {
-        const { detail } = await response.json();
-        stop(typeof detail === "string" ? detail : "Voice session unavailable.", capture);
+      if (!snapshot || snapshot.voice_enabled === false) {
+        stop(snapshot ? "Live voice is disabled." : "Conversation unavailable. Reconnect to try again.", capture);
         return;
       }
-      const { history } = await response.json();
-      if (active.current !== capture) return;
-      setHistory(history);
       const media = navigator.mediaDevices;
       if (!media?.getUserMedia || !window.AudioContext) {
         throw new Error("Microphone access requires a supported browser on localhost.");
@@ -154,10 +153,6 @@ export default function Voice() {
         }
       }
 
-      function append(role: Message["role"], text: string) {
-        setHistory((previous) => [...previous, { role, content: text }].slice(-6));
-      }
-
       function watchPlayback(delay: number) {
         window.clearTimeout(capture.playbackTimer);
         capture.playbackTimer = window.setTimeout(() => recover("Audio playback stopped responding."), delay);
@@ -192,7 +187,7 @@ export default function Voice() {
           return;
         }
         if (event.type === "ready") {
-          setHistory(event.history);
+          void refresh();
           context.createMediaStreamSource(stream).connect(node);
           node.connect(context.destination);
           ready = true;
@@ -212,12 +207,12 @@ export default function Voice() {
         } else if (event.type === "final") {
           phase = "idle";
           setCaption("");
-          if (event.text) append("user", event.text);
+          if (event.text) void refresh();
           trace(`Turn ${generation}: ${event.text ? "final transcript received" : "empty transcript"}`);
           setStatus(event.text ? "Thinking" : "No speech transcribed. Listening.");
         } else if (event.type === "answer" && generation > acceptedAnswer) {
           acceptedAnswer = generation;
-          append("assistant", event.text);
+          void refresh();
           trace(`Turn ${generation}: ${event.shortened ? "answer shortened at output limit" : "answer received"}`);
           if (event.shortened) setAnswerNote("The reply reached its output limit. Showing the complete sentence.");
           setStatus("Preparing playback");
@@ -343,11 +338,6 @@ export default function Voice() {
         <ol aria-label="Voice events">{diagnostics.map((entry, index) => <li key={index}>{entry}</li>)}</ol>
       </details>
       <p aria-label="Live caption" aria-live="polite">{caption}</p>
-      <ol aria-label="Conversation">
-        {history.map(({ role, content }, index) => (
-          <li key={index}><strong>{role === "user" ? "You" : "SupportPilot"}</strong> {content}</li>
-        ))}
-      </ol>
     </section>
   );
 }

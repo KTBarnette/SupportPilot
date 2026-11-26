@@ -2,6 +2,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from typing import ClassVar
+from uuid import uuid4
 
 import anyio
 import pytest
@@ -10,6 +11,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from supportpilot import voice
 from supportpilot.main import app
+from supportpilot.session_store import Start
 from supportpilot.voice_provider import VoiceAnswer
 
 ORIGIN = "http://127.0.0.1:8765"
@@ -21,7 +23,7 @@ AUDIO = b"\0" * 4_800
 def client(monkeypatch):
     monkeypatch.setenv("SUPPORTPILOT_LIVE_VOICE", "1")
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-placeholder")
-    monkeypatch.setattr(voice, "sessions", {})
+    monkeypatch.setattr(voice.state, "store", FakeSessions())
 
     async def synthesize(_text):
         return b"synthetic wav"
@@ -29,6 +31,43 @@ def client(monkeypatch):
     monkeypatch.setattr(voice, "synthesize", synthesize)
     with TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}) as browser:
         yield browser
+
+
+class FakeSessions:
+    def __init__(self):
+        self.histories = {}
+        self.turns = {}
+
+    async def ensure(self, token):
+        if token not in self.histories:
+            token = uuid4().hex
+            self.histories[token] = []
+        return token, await self.snapshot(token)
+
+    async def snapshot(self, token):
+        if token in self.histories:
+            return {"history": list(self.histories[token])}
+        return None
+
+    async def begin(self, token, turn_id, _modality):
+        previous = self.turns.get(token)
+        self.turns[token] = turn_id
+        return Start(True, previous)
+
+    async def context(self, token, turn_id, text=None):
+        if self.turns.get(token) != turn_id:
+            return None
+        if text:
+            self.histories[token].append({"role": "user", "content": text})
+        return self.histories[token][-6:]
+
+    async def finish(self, token, turn_id, status, text):
+        if self.turns.get(token) != turn_id:
+            return False
+        del self.turns[token]
+        if status == "completed":
+            self.histories[token].append({"role": "assistant", "content": text})
+        return True
 
 
 class FakeSocket:
@@ -98,7 +137,8 @@ def test_disabled_and_cross_origin_fail_before_using_provider(client, monkeypatc
         == 403
     )
     monkeypatch.delenv("SUPPORTPILOT_LIVE_VOICE")
-    assert client.post("/api/sessions").status_code == 503
+    assert not client.post("/api/sessions").json()["voice_enabled"]
+    client.cookies.clear()
     with pytest.raises(WebSocketDisconnect), client.websocket_connect(SOCKET):
         pass
 
@@ -126,7 +166,7 @@ def test_matched_transcription_is_once_and_history_survives_reconnect(
     monkeypatch.setattr(voice, "reserve_voice", allowed)
     monkeypatch.setattr(voice, "OpenAIVoice", FakeProvider)
     monkeypatch.setattr(FakeProvider, "answers", [])
-    assert client.post("/api/sessions").json() == {"history": []}
+    assert client.post("/api/sessions").json()["history"] == []
     for previous in (0, 2):
         with client.websocket_connect(SOCKET) as socket:
             ready = socket.receive_json()
@@ -163,7 +203,7 @@ def test_matched_transcription_is_once_and_history_survives_reconnect(
     assert [len(messages) for messages in FakeProvider.answers] == [1, 3]
     assert len(client.post("/api/sessions").json()["history"]) == 4
     client.cookies.clear()
-    assert client.post("/api/sessions").json() == {"history": []}
+    assert client.post("/api/sessions").json()["history"] == []
 
 
 @pytest.mark.parametrize(

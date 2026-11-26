@@ -1,0 +1,11 @@
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:18765:8080"
+    environment:
+      SUPPORTPILOT_LIVE_CHAT: "1"
+      SUPPORTPILOT_LIVE_VOICE: "1"
+      OPENAI_API_KEY: synthetic-fixture
+    volumes:
+      - ./apps/api/tests/m2_fixture.py:/app/m2_fixture.py:ro
+    command: ["/app/.venv/bin/uvicorn", "m2_fixture:app", "--host", "0.0.0.0", "--port", "8080", "--ws-max-size", "8192", "--ws-max-queue", "8", "--ws-per-message-deflate", "false"]

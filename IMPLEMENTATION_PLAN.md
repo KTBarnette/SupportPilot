@@ -5,7 +5,7 @@ Budget is 24 focused hours. Target submission by December 1, 2026, ahead of the 
 | Milestone | Hours | Acceptance gate |
 |---|---:|---|
 | M0 Review | 1.5 | Reconcile requirements, review architecture, and record decisions and assumptions. |
-| M1 Foundation and voice spike | 4.0 | Private repo, protected baseline where supported, locked builds, local pgvector, and a physical Chrome voice loop with live captions and barge-in. Verify live account entitlement first. |
+| M1 Foundation and voice spike | 4.0 | Passed. The owner confirmed the physical Chrome gate on `3c78bcd`; independent review and hosted CI passed. Merged and verified on `1aabcf1`. |
 | M2 Chat and state | 2.5 | Canonical session persists, streams, resumes, and preserves isolation. |
 | M3 Retrieval | 2.5 | Seed versioned policies and pass recall and escalation eval gates. |
 | M4 Tools | 3.0 | Model directs tool selection, upgrade flow verifies eligibility, and explicit confirmation returns one receipt across replays. |
