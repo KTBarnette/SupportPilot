@@ -113,3 +113,46 @@ def test_cancelled_request_is_logged_without_turn_error(monkeypatch, caplog):
 
     asyncio.run(cancel_while_waiting())
     assert "outcome=cancelled http_status=None" in caplog.text
+
+
+def test_output_limit_uses_a_complete_sentence_without_another_request(
+    monkeypatch, caplog
+):
+    requested = 0
+
+    def send(request):
+        nonlocal requested
+        requested += 1
+        assert b'"max_output_tokens":96' in request.content
+        assert b"at most 18 words" in request.content
+        return httpx.Response(
+            200,
+            json={
+                "status": "incomplete",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [
+                            {
+                                "type": "output_text",
+                                "text": "Your fictional reference color is blue. It also means the reference can",
+                            }
+                        ],
+                    }
+                ],
+                "usage": {
+                    "output_tokens": 96,
+                    "output_tokens_details": {"reasoning_tokens": 0},
+                },
+            },
+        )
+
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    use_transport(monkeypatch, send)
+    result = asyncio.run(provider.OpenAIVoice("synthetic auth marker").answer(MESSAGES))
+    assert result == provider.VoiceAnswer(
+        "Your fictional reference color is blue.", shortened=True
+    )
+    assert requested == 1
+    assert "outcome=shortened_output_limit http_status=200" in caplog.text

@@ -12,8 +12,9 @@ const MIC_CONSTRAINTS = {
 };
 type VoiceEvent =
   | { type: "ready"; history: Message[] }
-  | { type: "partial" | "final" | "answer"; generation: number; text: string }
+  | { type: "partial" | "final"; generation: number; text: string }
   | { type: "answer_request" | "playback_error"; generation: number }
+  | { type: "answer"; generation: number; text: string; shortened?: boolean }
   | { type: "playback"; generation: number; wav: string }
   | { type: "turn_error"; generation: number; message: string; reason: string }
   | { type: "error"; message: string };
@@ -43,6 +44,7 @@ export default function Voice() {
   const [enabled, setEnabled] = useState(false);
   const [status, setStatus] = useState("Voice off");
   const [caption, setCaption] = useState("");
+  const [answerNote, setAnswerNote] = useState("");
   const [history, setHistory] = useState<Message[]>([]);
   const [wave, setWave] = useState<number[]>(Array(24).fill(0));
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
@@ -74,6 +76,7 @@ export default function Voice() {
     setEnabled(true);
     setStatus("Connecting");
     setDiagnostics([]);
+    setAnswerNote("");
     setMicrophone("");
     const startedAt = performance.now();
     function trace(event: string) {
@@ -215,7 +218,8 @@ export default function Voice() {
         } else if (event.type === "answer" && generation > acceptedAnswer) {
           acceptedAnswer = generation;
           append("assistant", event.text);
-          trace(`Turn ${generation}: answer received`);
+          trace(`Turn ${generation}: ${event.shortened ? "answer shortened at output limit" : "answer received"}`);
+          if (event.shortened) setAnswerNote("The reply reached its output limit. Showing the complete sentence.");
           setStatus("Preparing playback");
           watchPlayback(8000);
         } else if (event.type === "playback" && event.generation > acceptedPlayback) {
@@ -286,6 +290,7 @@ export default function Voice() {
           silent = 0;
           frames = preRoll.length;
           setCaption("");
+          setAnswerNote("");
           setStatus("Recording");
           socket.send("start");
           for (const frame of preRoll) socket.send(frame);
@@ -326,6 +331,7 @@ export default function Voice() {
         {enabled ? "Stop voice" : "Start voice"}
       </button>
       <p role="status">{status}</p>
+      {answerNote && <p aria-live="polite">{answerNote}</p>}
       <div className="waveform" role="img" aria-label="Microphone waveform">
         {wave.map((value, index) => <span key={index} style={{ height: `${4 + 36 * value}px` }} />)}
       </div>

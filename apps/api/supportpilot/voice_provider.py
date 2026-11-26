@@ -2,9 +2,11 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 import httpx
 from websockets.asyncio.client import ClientConnection, connect
@@ -41,9 +43,10 @@ RATE_HEADERS = (
     "x-ratelimit-remaining-project-tokens",
 )
 INSTRUCTIONS = (
-    "You are SupportPilot in a fictional support voice test. Reply in one or two brief "
-    "sentences. Use conversation context for harmless memory checks. Do not claim to "
-    "know account details or policy, perform actions, or ask for personal data."
+    "You are SupportPilot in a fictional support voice test. Answer in one sentence "
+    "of at most 18 words, without headings or lists, even if asked for more detail. "
+    "Use recent context for harmless memory checks. Do not claim to know account details "
+    "or policy, perform actions, or ask for personal data."
 )
 
 
@@ -109,30 +112,17 @@ def classify_rejection(response: httpx.Response, code: str | None) -> AnswerFail
     )
 
 
-def answer_text(body: dict) -> str:
-    status = body.get("status")
-    if status == "incomplete":
-        details = body.get("incomplete_details")
-        if isinstance(details, dict) and details.get("reason") == "max_output_tokens":
-            raise AnswerFailure(
-                "output_limit",
-                "The answer reached its output limit. Try a shorter or more specific question.",
-            )
-        raise AnswerFailure(
-            "incomplete",
-            "OpenAI did not finish the answer. Try rephrasing your question.",
-        )
-    if status != "completed":
-        raise AnswerFailure(
-            "invalid_response",
-            "OpenAI did not return a completed answer. Check server diagnostics.",
-        )
+@dataclass(frozen=True)
+class VoiceAnswer:
+    text: str
+    shortened: bool = False
+
+
+def output_text(body: dict) -> str:
     output = body.get("output")
     if not isinstance(output, list):
-        raise AnswerFailure(
-            "invalid_response", "OpenAI returned an unreadable answer. Try again."
-        )
-    result = bounded_text(
+        return ""
+    return bounded_text(
         " ".join(
             part["text"]
             for item in output
@@ -145,11 +135,38 @@ def answer_text(body: dict) -> str:
             and isinstance(part.get("text"), str)
         )
     )
-    if not result:
+
+
+def read_answer(body: dict) -> VoiceAnswer:
+    status = body.get("status")
+    if status == "incomplete":
+        details = body.get("incomplete_details")
+        if isinstance(details, dict) and details.get("reason") == "max_output_tokens":
+            text = output_text(body)
+            # Use an explicit sentence boundary, leaving a trailing fragment out of playback.
+            for end in re.finditer(r'[.!?]["”’)]*(?=\s|$)', text):
+                sentence = text[: end.end()]
+                if len(sentence.split()) >= 4:
+                    return VoiceAnswer(sentence, shortened=True)
+            raise AnswerFailure(
+                "output_limit",
+                "The answer reached its output limit. Try a shorter or more specific question.",
+            )
+        raise AnswerFailure(
+            "incomplete",
+            "OpenAI did not finish the answer. Try rephrasing your question.",
+        )
+    if status != "completed" or not isinstance(body.get("output"), list):
+        raise AnswerFailure(
+            "invalid_response",
+            "OpenAI did not return a readable, completed answer. Try again.",
+        )
+    text = output_text(body)
+    if not text:
         raise AnswerFailure(
             "no_text", "OpenAI returned no spoken answer. Try rephrasing your question."
         )
-    return result
+    return VoiceAnswer(text)
 
 
 def usage_counts(body: dict) -> dict:
@@ -216,7 +233,7 @@ class OpenAIVoice:
         except (OSError, TimeoutError, WebSocketException, ValueError, KeyError) as exc:
             raise VoiceProviderError from exc
 
-    async def answer(self, messages: list[dict[str, str]]) -> str:
+    async def answer(self, messages: list[dict[str, str]]) -> VoiceAnswer:
         started = time.monotonic()
         outcome = "unexpected"
         status = None
@@ -249,9 +266,9 @@ class OpenAIVoice:
             code = provider_error_code(body)
             if not response.is_success or code:
                 raise classify_rejection(response, code)
-            text = answer_text(body)
-            outcome = "completed"
-            return text
+            answer = read_answer(body)
+            outcome = "shortened_output_limit" if answer.shortened else "completed"
+            return answer
         except asyncio.CancelledError:
             outcome = "cancelled"
             raise

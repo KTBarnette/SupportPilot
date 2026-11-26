@@ -10,6 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from supportpilot import voice
 from supportpilot.main import app
+from supportpilot.voice_provider import VoiceAnswer
 
 ORIGIN = "http://127.0.0.1:8765"
 SOCKET = "ws://127.0.0.1:8765/api/voice"
@@ -82,7 +83,7 @@ class FakeProvider:
 
     async def answer(self, messages):
         self.answers.append(messages)
-        return "synthetic answer"
+        return VoiceAnswer("synthetic answer")
 
 
 async def allowed():
@@ -201,7 +202,7 @@ def test_new_speech_cancels_an_answer_in_progress(client, monkeypatch):
                     await asyncio.Event().wait()
                 finally:
                     call_states.append("cancelled")
-            return "current answer"
+            return VoiceAnswer("current answer")
 
     monkeypatch.setattr(voice, "reserve_voice", allowed)
     monkeypatch.setattr(voice, "OpenAIVoice", SlowFirstAnswer)
@@ -285,7 +286,7 @@ def test_answer_failure_recovers_in_same_connection_and_keeps_one_reservation(
                 raise voice.AnswerFailure(
                     "rate_limit", "OpenAI is rate limiting answers.", 8
                 )
-            return "recovered answer"
+            return VoiceAnswer("recovered answer")
 
     monkeypatch.setattr(voice, "reserve_voice", reserve)
     monkeypatch.setattr(voice, "OpenAIVoice", LimitedOnce)
@@ -335,3 +336,25 @@ def test_synthesis_failure_leaves_text_answer_available(client, monkeypatch):
         "user",
         "assistant",
     ]
+
+
+def test_shortened_answer_keeps_text_and_playback(client, monkeypatch):
+    class CappedProvider(FakeProvider):
+        async def answer(self, _messages):
+            return VoiceAnswer("The fictional answer is blue.", shortened=True)
+
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", CappedProvider)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        commit_turn(socket, 1)
+        assert socket.receive_json() == {
+            "type": "answer",
+            "generation": 1,
+            "text": "The fictional answer is blue.",
+            "shortened": True,
+        }
+        assert socket.receive_json()["type"] == "playback"
+        socket.close()
+        assert socket.receive()["type"] == "websocket.close"

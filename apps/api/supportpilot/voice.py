@@ -212,10 +212,15 @@ class VoiceConnection:
                 )
             return
         if generation == self.generation:
-            self.session.add("assistant", answer)
-            await self.emit("answer", generation=generation, text=answer)
+            self.session.add("assistant", answer.text)
+            await self.emit(
+                "answer",
+                generation=generation,
+                text=answer.text,
+                **({"shortened": True} if answer.shortened else {}),
+            )
             try:
-                wav = await synthesize(answer)
+                wav = await synthesize(answer.text)
             except asyncio.CancelledError:
                 logger.info(
                     "voice_turn generation=%d stage=playback_cancelled", generation
