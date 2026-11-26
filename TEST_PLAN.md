@@ -75,3 +75,23 @@ The answer log records HTTP status when available, a known provider error code, 
 The project owner reported a pass on November 26, 2026, using desktop Chrome and commit `3c78bcd44b3932b78a59a157879114aea36942b7`. They confirmed six consecutive voice responses, built-in speaker and AirPods playback, live transcription and waveform feedback, genuine spoken interruptions, absence of unintended audio feedback loops, device-change recovery, and conversation recall. This is user-reported physical evidence. Chrome/macOS versions, raw timing measurements, and separate Safari results were not supplied. Conversation continuity in this M1 test covers the active voice session and reconnect behavior.
 
 The [M1 PR](https://github.com/KTBarnette/SupportPilot/pull/1) records the bounded live provider and simulated regression runs. The [candidate CI run](https://github.com/KTBarnette/SupportPilot/actions/runs/45904596604) passed all five jobs on the physical test revision.
+
+
+## M2 streaming chat
+
+Run the default Compose, backend, and Playwright suites as before. Then run the isolated synthetic fixture on port 18765:
+
+```sh
+docker compose -p supportpilot-m2-test -f compose.yml -f compose.m2-test.yml up --build --wait
+(cd apps/web && SUPPORTPILOT_BASE_URL=http://127.0.0.1:18765 npm run test:e2e -- chat.spec.ts)
+```
+
+The fixture uses real PostgreSQL and the real app SSE and voice WebSocket endpoints with deterministic adapters. It verifies partial reply rendering, stream replay by last event ID, idempotent send, voice superseding chat, refresh during generation, cancel followed by clean response, conversation recall in both directions, and isolated browser sessions.
+
+### M2 physical desktop Chrome retest
+
+1. Start the live stack on `http://127.0.0.1:8765`. In a fresh tab, type “Remember that my fictional chat reference is amber.” Watch the status and incremental reply. Refresh and verify the message remains.
+2. In the same tab, select **Start voice**, allow the mic, and ask “What is my fictional chat reference?” Verify live captions, waveform, audible **amber**, and a single reply in the shared conversation.
+3. Say “Remember that my fictional voice reference is cobalt.” Stop voice. Type “What is my fictional voice reference?” Verify the streamed reply says **cobalt**. Consider both references synthetic.
+4. Send a text request and click **Stop reply** while its reply is streaming. Send a follow-up and refresh. The stopped assistant draft should be gone, and the follow-up should be present exactly once.
+5. In an incognito window, open the same app and verify the conversation is empty. Repeat a genuine spoken interruption and a speaker-to-AirPods transition in the original tab, checking the shared transcript after reconnect. Report browser, setup, and observations.

@@ -38,3 +38,14 @@ For each verified row append the implementation path, exact test or recording re
 | RES-03 | Live synthetic reconnect and owner-reported desktop Chrome recall passed on `3c78bcd`. | Durable cross-modal continuity remains M2/M5 work, demos C/D. |
 
 The [M1 PR evidence](https://github.com/KTBarnette/SupportPilot/pull/1) records the tested revision, validation outcomes, open gates, and financial limits. See the M1 physical acceptance record in TEST_PLAN.md. Release and demonstration evidence remains open.
+
+
+## M2 candidate evidence
+
+| Requirement | Automated implementation and evidence | Remaining acceptance |
+|---|---|---|
+| UI-01 | `apps/web/app/chat.tsx`, `apps/api/supportpilot/chat_provider.py` and `conversation.py` render actual SSE deltas. `chat.spec.ts` verifies partial rendering, refresh during a stream, replay and durable completion. | Demo A and release evidence. |
+| UI-02 | `conversation.py` emits started, delta, cancellation, failure and completion events. `chat.spec.ts` verifies visible processing updates and cancellation. | Tool-level progress remains M4. |
+| RES-03 | `session_store.py` and migration 003 share one PostgreSQL history across both paths. `chat.spec.ts` checks both recall directions with synthetic audio and provider fixtures, refresh, and session isolation. | Physical desktop Chrome switching and later identity, confirmation and demo evidence. |
+
+The M2 draft PR records the exact candidate, live smoke, CI, and remaining manual gate.
