@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Repository baseline
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check required files and placeholder environment
+        run: |
+          set -eu
+          for file in .gitignore .dockerignore .env.example AGENTS.md .codex/config.toml README.md DEFINITION_OF_DONE.md ASSESSMENT_REQUIREMENTS.md PRODUCT_SPEC.md ARCHITECTURE.md IMPLEMENTATION_PLAN.md TEST_PLAN.md DEMO_SCRIPT.md; do
+            git ls-files --error-unmatch "$file" >/dev/null
+          done
+          awk '!/^($|#|[A-Z][A-Z0-9_]*=$)/ { bad=1 } END { exit bad }' .env.example
+          for ignored in .env apps/api/.env.local local-data/demo.db recordings/demo.wav traces/demo.log credentials/example.key; do
+            git check-ignore -q "$ignored"
+          done
+          ! git check-ignore -q .env.example
+          git diff-tree --root --check HEAD
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan for committed secrets
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'

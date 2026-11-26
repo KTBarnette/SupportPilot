@@ -1,0 +1,28 @@
+# Assessment requirements
+
+Source is the Loopp assessment wording supplied in the project brief. Every row is mandatory. Evidence entries are targets. All rows remain pending until a result and the verified commit are linked.
+
+| ID | Original requirement | Proposed implementation and acceptance | Test and demonstration evidence | Dependency |
+|---|---|---|---|---|
+| UI-01 | React or Next.js chat experience using SSE or WebSockets | Next.js receives multiple verified SSE chunks before completion | Playwright chat stream, Loom A | M2 |
+| UI-02 | Live step status updates | Actual lifecycle events update the UI as work executes | Timed event ordering, Loom A/B/F | M2/M4 |
+| UI-03 | Real-time voice toggle and audio waveform feedback | Toggle starts/stops mic input and waveform tracks measured amplitude | Fake media regression and real mic, Loom C | M1/M5 |
+| UI-04 | Live transcripts | Partial captions update and resolve to one canonical turn | Event replay and live mic, Loom C/D | M1/M5 |
+| UI-05 | Smooth voice interruption handling | Speech stops playback and starts a new turn without stale output or duplicate action | Timing and race tests, Loom D | M1/M5 |
+| OBS-01 | Collapsible observability drawer displaying prompt traces, latency metrics, token counts, and estimated cost | Redacted backend trace and clearly labeled measured, estimated, and unavailable data | Trace contract and live smoke, Loom A/B/F | M2/M6 |
+| RAG-01 | FastAPI or Node.js backend and vector database containing customer support policies | FastAPI retrieves current synthetic policies from pgvector | Postgres integration and retrieval eval, Loom A | M3 |
+| RAG-02 | Confidence thresholds or secondary verification checks | Verify citation, tier, revision, applicability, and consistency before streaming claims | Wrong-tier and contradictory cases, Loom A/E | M3 |
+| RAG-03 | Escalation of low-confidence and out-of-scope questions | Emit verified escalation when evidence is insufficient | Negative retrieval cases, Loom E | M3 |
+| ORCH-01 | Autonomous reasoning loop using LangGraph, Mastra, or custom state machine and at least three mock tools | Bounded model-selected tools exercise different valid paths | State tests and live execution trace, Loom A/B | M4 |
+| ORCH-02 | Verify customer identity, verify subscription tier, verify contract status, retrieve tier-specific documentation or guides, and execute a simulated action | On a verified account derive eligibility and fee, confirm explicitly, return exactly one synthetic receipt | Eligible, blocked, stale, and duplicate cases, Loom B | M3/M4 |
+| ORCH-03 | Stream real-time tool execution progress to frontend | Publish start and result or failure as they happen | SSE timing assertions, Loom B/F | M2/M4 |
+| RES-01 | Graceful fallback for upstream LLM timeouts and rate limits | Bounded retry, truthful terminal state, preserved session | Timeout and 429 injection, Loom F or linked trace | M6 |
+| RES-02 | Simulated tool failure handling | Show failure, preserve session, and produce no false receipt | Controlled fixture failure, Loom F | M4/M6 |
+| RES-03 | Seamless session memory across chat and voice | Identity, history, and confirmation survive switch and reconnect | Continuity and isolation cases, Loom C/D | M5 |
+| DEL-01 | GitHub repository with complete source and `.env.example` | Clean clone builds with only placeholders and synthetic configuration in source | Clone, build, and scan evidence | M7/M8 |
+| DEL-02 | README explaining architecture, chunking decisions, and trade-offs | Document system, chunking, setup, and limits | Independent README run-through | M8 |
+| DEL-03 | Publicly accessible working deployment | Clean browser reaches HTTPS demo and its voice and action paths | Public smoke tied to deployed commit | M7 |
+| DEL-04 | Five-to-eight-minute Loom with screen and webcam showing chat, voice interruption, multi-step tools, RAG, and guardrails | Recorded public demo plays with intended reviewer access | Review duration, timestamp map, and access | M8 |
+| DEL-05 | Submission email with all three links | Verify repository, deployment, and Loom links before authorized send | Reviewer access checks and send record | M8 |
+
+For each verified row append the implementation path, exact test or recording reference, tested commit, environment, outcome, and reviewer.
