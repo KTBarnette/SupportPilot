@@ -21,6 +21,11 @@ def client(monkeypatch):
     monkeypatch.setenv("SUPPORTPILOT_LIVE_VOICE", "1")
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-placeholder")
     monkeypatch.setattr(voice, "sessions", {})
+
+    async def synthesize(_text):
+        return b"synthetic wav"
+
+    monkeypatch.setattr(voice, "synthesize", synthesize)
     with TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}) as browser:
         yield browser
 
@@ -141,10 +146,16 @@ def test_matched_transcription_is_once_and_history_survives_reconnect(
                 "generation": 1,
                 "text": "synthetic test",
             }
+            assert socket.receive_json() == {"type": "answer_request", "generation": 1}
             assert socket.receive_json() == {
                 "type": "answer",
                 "generation": 1,
                 "text": "synthetic answer",
+            }
+            assert socket.receive_json() == {
+                "type": "playback",
+                "generation": 1,
+                "wav": "c3ludGhldGljIHdhdg==",
             }
             socket.close()
             assert socket.receive()["type"] == "websocket.close"
@@ -206,11 +217,16 @@ def test_new_speech_cancels_an_answer_in_progress(client, monkeypatch):
             assert socket.receive_json()["type"] == "partial"
             event = socket.receive_json()
             assert (event["type"], event["generation"]) == ("final", generation)
+            assert socket.receive_json() == {
+                "type": "answer_request",
+                "generation": generation,
+            }
         assert socket.receive_json() == {
             "type": "answer",
             "generation": 2,
             "text": "current answer",
         }
+        assert socket.receive_json()["type"] == "playback"
         socket.close()
         assert socket.receive()["type"] == "websocket.close"
     assert call_states == ["started", "cancelled"]

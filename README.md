@@ -40,7 +40,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d su
 docker compose -f compose.yml -f compose.voice.yml up --build --wait
 ```
 
-Open http://127.0.0.1:8765 in desktop Chrome. Select **Start voice**, permit microphone access, and use a fictional reference color. The microphone waveform tracks audio energy, live captions appear during speech, and a local English system voice plays the reply when available. Speak during playback to interrupt it. Stop and restart voice, then ask for the color to check that the same browser session retains context.
+Open http://127.0.0.1:8765 in desktop Chrome. Select **Start voice**, permit microphone access, and use a fictional reference color. The microphone waveform tracks audio energy, live captions appear during speech, and the local eSpeak NG engine generates replies for browser playback. Speak during playback to interrupt it. Open **Voice diagnostics** to see the negotiated microphone settings and the browser render and turn timing. Stop and restart voice, then ask for the color to check that the same browser session retains context.
 
 The experiment uses one upstream connection at a time, at most 75 seconds per connection, 60 seconds of submitted audio, and six answer attempts. PostgreSQL reserves $0.03 before each connection and denies connection 31, for a $0.90 total reservation ceiling per retained database. Reservations are estimates and are kept through failures and reconnects. Keep the database volume during the experiment. The six latest bounded messages stay in process memory for this spike and are lost on app restart or session expiry.
 

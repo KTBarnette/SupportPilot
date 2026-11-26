@@ -17,6 +17,9 @@ RUN uv sync --locked --no-dev --no-install-project
 FROM python:3.13.13-slim-bookworm@sha256:355bfa66770995d7e9a0da4b3473b44d0cb451f6b56f5615ad9c39e3c4eca03f AS runtime
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SUPPORTPILOT_STATIC_DIR=/app/static
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends espeak-ng=1.51+dfsg-10+deb12u2 \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=api-build /app/.venv /app/.venv
 COPY --from=web /build/out /app/static
 COPY apps/api/supportpilot /app/supportpilot

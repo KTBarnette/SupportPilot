@@ -15,7 +15,7 @@ Default CI uses no AI credentials and reports deterministic results. Record manu
 
 ## M1 voice feasibility
 
-Run the automated checks on the default Compose stack. `tests/test_voice.py` substitutes a synthetic provider and covers origin, budget denial, transcript matching, cancellation, session isolation, and reconnect. `voice.spec.ts` uses an oscillator for browser capture, a mocked WebSocket, and a speech synthesis stub. CI also verifies the budget migration on a fresh PostgreSQL database.
+Run the automated checks on the default Compose stack. `tests/test_voice.py` substitutes a synthetic provider and covers origin, budget denial, transcript matching, cancellation, session isolation, and reconnect. `voice.spec.ts` uses synthetic microphone input, a mocked WebSocket, and actual Web Audio playback. A delayed feedback path feeds rendered audio back into the microphone fixture. CI also verifies the budget migration on a fresh PostgreSQL database.
 
 For a separate live provider check from the repository root on macOS, start the live Compose override and generate two synthetic speech files. The script submits paced PCM through the app over loopback, verifies captions before each commit, and checks color recall through a second connection. It reserves two connections.
 
@@ -44,4 +44,15 @@ navigator.mediaDevices.addEventListener("devicechange", () => console.info("Medi
 4. With built-in speakers and microphone selected, click **Start voice** if prompted and ask “What is my fictional reference color?” Check that the waveform and live captions resume, that the answer says blue, and that it plays on the speakers. Switch back to AirPods and repeat. Test a device change while speaking as well. A partial utterance may be discarded after the device change. Completed messages should still be visible.
 5. Report each trigger, the resulting status, which device actually played audio, and whether recall worked. Complete the separate five-interruption physical gate before closing M1.
 
-Playwright covers synthetic `devicechange`, track end, audio hardware error, missing playback completion, transient and persistent track mute, track/socket cleanup, and late playback callbacks after reconnect. The real Bluetooth transition and audible recovery require physical observation.
+Playwright covers synthetic `devicechange`, track end, missing and invalid playback, transient and persistent track mute, track/socket cleanup, and history after reconnect. The real Bluetooth transition and audible recovery require physical observation.
+
+### Built-in speaker feedback and interruption retest
+
+Use the updated loopback app in desktop Chrome and open **Voice diagnostics**. Record the Chrome and macOS versions, selected input and output, speaker volume, and the requested and negotiated microphone settings. The timeline contains no device IDs or diagnostic audio.
+
+1. Start with built-in output and input. Ask three brief questions, one at a time. Stay silent until each reply finishes. Each reply should finish audibly and log one render start and end. Check that the only transcripts, commits, and model requests belong to the three deliberate questions, with no playback stop requests during silence.
+2. With built-in speakers and again with AirPods, obtain five consecutive genuine spoken interruptions on each setup. Ask for a two-sentence reply, interrupt while it is audible, and continue the new question naturally. Confirm one accepted onset, one stop request and a render-silence acknowledgment for each interruption, one new transcript, and a subsequent reply. Listen for actual sound stopping separately and record that audio observation alongside graph timing.
+3. Use “remember that my fictional reference color is blue” in the last few turns before an interruption or reconnect. Ask for the color after reconnecting in the same tab. Confirm the answer says blue. Repeat the output switch and recovery procedure above without losing completed messages.
+4. Use separate connections if the existing 75-second or six-turn cap is reached. One opening question plus five interruptions fits the six-turn cap. Stop as soon as a false turn repeats or playback fails, and report which run, whether there was an echo rejection or accepted onset, and the first unexpected commit or model request. Do not use real account details.
+
+Default CI exercises three consecutive playback cycles with an artificial echo loop, a near-end signal over echo, duplicate playback delivery, and device recovery. The speaker, AirPods, room acoustics and audible stop timing are manual checks.

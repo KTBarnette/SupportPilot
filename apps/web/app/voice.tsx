@@ -3,10 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 
 type Message = { role: "user" | "assistant"; content: string };
-type Frame = { buffer: ArrayBuffer; level: number };
+type WorkletEvent =
+  | { type: "mic"; buffer: ArrayBuffer; level: number; rawLevel: number; overlap: boolean; matched: boolean; contextTime: number }
+  | { type: "playback_started" | "playback_ended"; generation: number }
+  | { type: "playback_stopped"; generation: number; contextTime: number };
+const MIC_CONSTRAINTS = {
+  channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false,
+};
 type VoiceEvent =
   | { type: "ready"; history: Message[] }
   | { type: "partial" | "final" | "answer"; generation: number; text: string }
+  | { type: "answer_request" | "playback_error"; generation: number }
+  | { type: "playback"; generation: number; wav: string }
   | { type: "turn_error"; generation: number; message: string }
   | { type: "error"; message: string };
 
@@ -16,24 +24,14 @@ type Capture = {
   stream?: MediaStream;
   socket?: WebSocket;
   node?: AudioWorkletNode;
-  speech?: SpeechSynthesisUtterance;
   playbackTimer?: number;
   captureTimer?: number;
 };
 
-function clearPlayback(capture: Capture, cancel: boolean) {
-  window.clearTimeout(capture.playbackTimer);
-  const speech = capture.speech;
-  capture.speech = undefined;
-  if (!speech) return;
-  speech.onstart = speech.onend = speech.onerror = null;
-  if (cancel) window.speechSynthesis.cancel();
-}
-
 function release(capture: Capture) {
   capture.events.abort();
   window.clearTimeout(capture.captureTimer);
-  clearPlayback(capture, true);
+  window.clearTimeout(capture.playbackTimer);
   capture.socket?.close();
   capture.node?.disconnect();
   capture.stream?.getTracks().forEach((track) => track.stop());
@@ -47,7 +45,8 @@ export default function Voice() {
   const [caption, setCaption] = useState("");
   const [history, setHistory] = useState<Message[]>([]);
   const [wave, setWave] = useState<number[]>(Array(24).fill(0));
-  const [interruption, setInterruption] = useState<number | null>(null);
+  const [diagnostics, setDiagnostics] = useState<string[]>([]);
+  const [microphone, setMicrophone] = useState("");
 
   function stop(message = "Voice off", capture = active.current) {
     if (!capture || active.current !== capture) return;
@@ -74,8 +73,13 @@ export default function Voice() {
     active.current = capture;
     setEnabled(true);
     setStatus("Connecting");
-    setInterruption(null);
-    window.speechSynthesis?.getVoices();
+    setDiagnostics([]);
+    setMicrophone("");
+    const startedAt = performance.now();
+    function trace(event: string) {
+      const timestamp = Math.round(performance.now() - startedAt);
+      setDiagnostics((entries) => [...entries.slice(-63), `${timestamp} ms · ${event}`]);
+    }
 
     try {
       const response = await fetch("/api/sessions", { method: "POST" });
@@ -94,9 +98,7 @@ export default function Voice() {
       }
 
       capture.context = new AudioContext({ sampleRate: 24000 });
-      const stream = await media.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      const stream = await media.getUserMedia({ audio: MIC_CONSTRAINTS });
       if (active.current !== capture) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -108,6 +110,8 @@ export default function Voice() {
         inputLost();
         return;
       }
+      const { channelCount, sampleRate, echoCancellation, noiseSuppression, autoGainControl } = input.getSettings();
+      setMicrophone(JSON.stringify({ channelCount, sampleRate, echoCancellation, noiseSuppression, autoGainControl }));
       input.addEventListener("ended", inputLost, listener);
       stream.addEventListener("removetrack", inputLost, listener);
       const context = capture.context;
@@ -115,7 +119,7 @@ export default function Voice() {
       await context.audioWorklet.addModule("/voice-processor.js");
       if (active.current !== capture) return;
       const node = new AudioWorkletNode(context, "supportpilot-voice", {
-        channelCount: 1, channelCountMode: "explicit",
+        channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1],
       });
       capture.node = node;
       const socket = new WebSocket(new URL("/api/voice", location.href.replace(/^http/, "ws")));
@@ -128,6 +132,11 @@ export default function Voice() {
       let silent = 0;
       let frames = 0;
       let waveTick = 0;
+      let acceptedAnswer = 0;
+      let acceptedPlayback = 0;
+      let playing = 0;
+      let cancelRequested: { generation: number; contextTime: number } | undefined;
+      let loggedEcho = false;
       const preRoll: ArrayBuffer[] = [];
 
       function checkCapture() {
@@ -146,45 +155,30 @@ export default function Voice() {
         setHistory((previous) => [...previous, { role, content: text }].slice(-6));
       }
 
-      function speak(text: string) {
-        const synth = window.speechSynthesis;
-        const voice = synth?.getVoices().find((option) => option.localService && /^en\b/i.test(option.lang));
-        if (!voice) {
-          setStatus("Answer ready. No local English playback voice is available.");
-          return;
-        }
-        const speech = new SpeechSynthesisUtterance(text);
-        speech.voice = voice;
-        capture.speech = speech;
-        const isCurrent = () => active.current === capture && capture.speech === speech;
-        const watchPlayback = (delay: number) => {
-          window.clearTimeout(capture.playbackTimer);
-          capture.playbackTimer = window.setTimeout(() => {
-            if (isCurrent()) recover("Audio playback stopped responding.");
-          }, delay);
-        };
-        speech.onstart = () => {
-          if (!isCurrent()) return;
-          watchPlayback(45_000);
-          setStatus("Speaking");
-        };
-        speech.onend = () => {
-          if (!isCurrent()) return;
-          clearPlayback(capture, false);
-          setStatus("Listening");
-        };
-        speech.onerror = ({ error }) => {
-          if (!isCurrent()) return;
-          if (error === "audio-hardware" || error === "audio-busy") {
-            recover("Audio output unavailable.");
-            return;
+      function watchPlayback(delay: number) {
+        window.clearTimeout(capture.playbackTimer);
+        capture.playbackTimer = window.setTimeout(() => recover("Audio playback stopped responding."), delay);
+      }
+
+      async function play(turn: number, wav: string) {
+        try {
+          const binary = window.atob(wav);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+          const audio = await context.decodeAudioData(bytes.buffer);
+          if (active.current !== capture || generation !== turn) return;
+          const samples = audio.getChannelData(0).slice();
+          playing = turn;
+          loggedEcho = false;
+          watchPlayback(Math.ceil(audio.duration * 1000) + 5000);
+          node.port.postMessage({ type: "play", generation: turn, samples: samples.buffer }, [samples.buffer]);
+        } catch {
+          if (active.current === capture && generation === turn) {
+            window.clearTimeout(capture.playbackTimer);
+            trace(`Turn ${turn}: playback decode failed`);
+            setStatus("Playback unavailable. You can keep speaking.");
           }
-          clearPlayback(capture, true);
-          setStatus("Playback unavailable. You can keep speaking.");
-        };
-        setStatus("Preparing playback");
-        watchPlayback(8000);
-        synth.speak(speech);
+        }
       }
 
       socket.onmessage = ({ data }) => {
@@ -197,9 +191,7 @@ export default function Voice() {
         if (event.type === "ready") {
           setHistory(event.history);
           context.createMediaStreamSource(stream).connect(node);
-          const mute = context.createGain();
-          mute.gain.value = 0;
-          node.connect(mute).connect(context.destination);
+          node.connect(context.destination);
           ready = true;
           media.addEventListener("devicechange", () => recover("Audio devices changed."), listener);
           input.addEventListener("mute", checkCapture, listener);
@@ -210,16 +202,29 @@ export default function Voice() {
           return;
         }
         if (event.generation !== generation) return;
-        if (event.type === "partial") {
+        if (event.type === "answer_request") {
+          trace(`Turn ${generation}: model request attempted`);
+        } else if (event.type === "partial") {
           setCaption((previous) => (previous + event.text).slice(-800));
         } else if (event.type === "final") {
           phase = "idle";
           setCaption("");
           if (event.text) append("user", event.text);
+          trace(`Turn ${generation}: ${event.text ? "final transcript received" : "empty transcript"}`);
           setStatus(event.text ? "Thinking" : "No speech transcribed. Listening.");
-        } else if (event.type === "answer") {
+        } else if (event.type === "answer" && generation > acceptedAnswer) {
+          acceptedAnswer = generation;
           append("assistant", event.text);
-          speak(event.text);
+          trace(`Turn ${generation}: answer received`);
+          setStatus("Preparing playback");
+          watchPlayback(8000);
+        } else if (event.type === "playback" && event.generation > acceptedPlayback) {
+          acceptedPlayback = event.generation;
+          void play(event.generation, event.wav);
+        } else if (event.type === "playback_error" && generation > acceptedPlayback) {
+          window.clearTimeout(capture.playbackTimer);
+          trace(`Turn ${generation}: playback synthesis failed`);
+          setStatus("Playback unavailable. You can keep speaking.");
         } else if (event.type === "turn_error") {
           setStatus(event.message);
         }
@@ -227,22 +232,53 @@ export default function Voice() {
       socket.onclose = () => stop("Voice disconnected. Start voice to reconnect.", capture);
       socket.onerror = () => stop("Voice connection unavailable.", capture);
 
-      node.port.onmessage = ({ data: { buffer, level } }: MessageEvent<Frame>) => {
+      node.addEventListener("processorerror", () => recover("Audio processing failed."), listener);
+      node.port.onmessage = ({ data }: MessageEvent<WorkletEvent>) => {
         if (!ready || active.current !== capture || socket.readyState !== WebSocket.OPEN) return;
+        if (data.type === "playback_stopped") {
+          if (cancelRequested?.generation === data.generation) {
+            const elapsed = Math.round((data.contextTime - cancelRequested.contextTime) * 1000);
+            trace(`Turn ${data.generation}: render silence confirmed ${elapsed} ms after the detected audio frame`);
+            cancelRequested = undefined;
+          }
+          return;
+        }
+        if (data.type !== "mic") {
+          if (data.generation !== playing) return;
+          if (data.type === "playback_started") {
+            trace(`Turn ${playing}: playback rendering started`);
+            setStatus("Speaking");
+          } else {
+            trace(`Turn ${playing}: playback rendering ended`);
+            playing = 0;
+            window.clearTimeout(capture.playbackTimer);
+            setStatus("Listening");
+          }
+          return;
+        }
+        const { buffer, level, rawLevel, overlap, matched } = data;
+        if (matched && !loggedEcho && rawLevel >= .018 && level < .025) {
+          trace(`Turn ${generation}: playback echo rejected (mic ${rawLevel.toFixed(3)}, residual ${level.toFixed(3)})`);
+          loggedEcho = true;
+        }
         if (++waveTick % 3 === 0) {
-          setWave((previous) => [...previous.slice(1), Math.min(1, level * 5)]);
+          setWave((previous) => [...previous.slice(1), Math.min(1, rawLevel * 5)]);
         }
         if (phase === "waiting") return;
-        const loud = level >= 0.018;
+        const loud = level >= (phase === "idle" && overlap ? 0.025 : 0.018);
         if (phase === "idle") {
           preRoll.push(buffer);
           if (preRoll.length > 8) preRoll.shift();
           voiced = loud ? voiced + 1 : 0;
-          if (voiced < 3) return;
-          const detected = performance.now();
-          if (capture.speech) {
-            clearPlayback(capture, true);
-            setInterruption(Math.round(performance.now() - detected));
+          const needed = overlap ? 6 : 3;
+          if (voiced < needed) return;
+          trace(`Turn ${generation + 1}: speech onset accepted after ${needed * 20} ms (mic ${rawLevel.toFixed(3)}, residual ${level.toFixed(3)})`);
+          window.clearTimeout(capture.playbackTimer);
+          if (playing) {
+            cancelRequested = { generation: playing, contextTime: data.contextTime };
+            node.port.postMessage({ type: "stop", generation: playing });
+            trace(`Turn ${playing}: playback stop requested`);
+            playing = 0;
           }
           generation++;
           phase = "recording";
@@ -267,6 +303,7 @@ export default function Voice() {
           phase = "waiting";
           voiced = 0;
           socket.send("commit");
+          trace(`Turn ${generation}: audio committed`);
           setStatus("Transcribing");
         }
       };
@@ -291,7 +328,13 @@ export default function Voice() {
       <div className="waveform" role="img" aria-label="Microphone waveform">
         {wave.map((value, index) => <span key={index} style={{ height: `${4 + 36 * value}px` }} />)}
       </div>
-      {interruption !== null && <p>Playback cancel call after detection: {interruption} ms</p>}
+      <details>
+        <summary>Voice diagnostics</summary>
+        <p>Requested microphone settings: {JSON.stringify(MIC_CONSTRAINTS)}</p>
+        <p>Negotiated microphone settings: {microphone || "unavailable"}</p>
+        <p>Render events measure the browser audio graph. Audible output and stop timing require physical observation.</p>
+        <ol aria-label="Voice events">{diagnostics.map((entry, index) => <li key={index}>{entry}</li>)}</ol>
+      </details>
       <p aria-label="Live caption" aria-live="polite">{caption}</p>
       <ol aria-label="Conversation">
         {history.map(({ role, content }, index) => (

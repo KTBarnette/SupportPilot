@@ -113,6 +113,20 @@ jobs:
         run: |
           result=$(docker compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot -c 'SELECT reservations FROM m1_voice_budget WHERE singleton;')
           test "$result" = 0
+      - name: Verify bounded offline speech synthesis
+        run: |
+          docker compose exec -T app /app/.venv/bin/python - <<'PY'
+          import asyncio
+          import io
+          import wave
+          from supportpilot.voice_playback import synthesize
+
+          audio = asyncio.run(synthesize("This is a fictional speaker playback test."))
+          with wave.open(io.BytesIO(audio)) as source:
+              assert source.getnchannels() == 1 and source.getsampwidth() == 2
+              audio_data = source.readframes(source.getnframes())
+              assert 10_000 < len(audio_data) == source.getnframes() * 2 < 500_000
+          PY
       - name: Install Chromium and run Playwright
         working-directory: apps/web
         run: |

@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import secrets
@@ -19,6 +20,7 @@ from fastapi import (
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import WebSocketException
 
+from .voice_playback import PlaybackError, synthesize
 from .voice_provider import (
     SAMPLE_RATE,
     OpenAIVoice,
@@ -179,6 +181,7 @@ class VoiceConnection:
                 raise VoiceProtocolError
 
     async def generate(self, generation: int, messages: list[dict[str, str]]) -> None:
+        await self.emit("answer_request", generation=generation)
         try:
             answer = await self.provider.answer(messages)
         except VoiceProviderError:
@@ -190,6 +193,18 @@ class VoiceConnection:
         if generation == self.generation:
             self.session.add("assistant", answer)
             await self.emit("answer", generation=generation, text=answer)
+            try:
+                wav = await synthesize(answer)
+            except PlaybackError:
+                if generation == self.generation:
+                    await self.emit("playback_error", generation=generation)
+                return
+            if generation == self.generation:
+                await self.emit(
+                    "playback",
+                    generation=generation,
+                    wav=base64.b64encode(wav).decode("ascii"),
+                )
 
     async def finish_transcript(self, text: str) -> None:
         generation = self.generation
