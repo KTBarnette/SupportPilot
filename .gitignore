@@ -15,6 +15,10 @@ secrets/
 service-account*.json
 .netrc
 .npmrc
+.pgpass
+id_rsa
+id_ed25519
+*.har
 
 # Local data, audio, and sensitive diagnostic artifacts
 *.db

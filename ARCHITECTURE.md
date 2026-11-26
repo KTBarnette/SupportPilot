@@ -15,7 +15,7 @@ flowchart LR
     Agent --> Text
 ```
 
-Build one static Next.js frontend and one FastAPI app, with a single public origin and a private database. Use `apps/web`, `apps/api`, `migrations`, `fixtures`, and `tests/e2e`. Compose supports local development. Railway is the hosting candidate pending approval and a real HTTPS/SSE/WebSocket smoke. Keep deployment manual and record the deployed commit.
+Build one static Next.js frontend and one FastAPI app, with a single public origin and a private database. Use `apps/web`, `apps/api`, `migrations`, `fixtures`, and `apps/web/tests/e2e`. Compose supports local development. Railway is the hosting candidate pending approval and a real HTTPS/SSE/WebSocket smoke. Keep deployment manual and record the deployed commit.
 
 ## Session and streaming contracts
 
