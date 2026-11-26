@@ -1,0 +1,39 @@
+name: supportpilot
+services:
+  db:
+    image: pgvector/pgvector:0.8.2-pg17@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
+    environment:
+      POSTGRES_DB: supportpilot
+      POSTGRES_USER: supportpilot_local
+      # Synthetic local data only. The database is on an internal network with no published port.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./migrations/001_enable_vector.sql:/docker-entrypoint-initdb.d/001_enable_vector.sql:ro
+      - ./migrations/002_voice_budget.sql:/docker-entrypoint-initdb.d/002_voice_budget.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "supportpilot_local", "-d", "supportpilot"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    networks: [database]
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8765:8080"
+    environment:
+      DATABASE_URL: postgresql://supportpilot_local@db/supportpilot
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/ready', timeout=3)"]
+      interval: 3s
+      timeout: 4s
+      retries: 15
+    networks: [default, database]
+networks:
+  database:
+    internal: true
+volumes:
+  database:

@@ -12,3 +12,66 @@
 | Public smoke | Fresh browser on authorized HTTPS deploy. Check URL, readiness, chat streaming, voice, interruption, synthetic receipt, and reviewer links. Record tested commit and environment. |
 
 Default CI uses no AI credentials and reports deterministic results. Record manual and live validation independently with revision, command or procedure, date, environment, result, and evidence reference.
+
+## M1 voice feasibility
+
+Run the automated checks on the default Compose stack. `tests/test_voice.py` substitutes a synthetic provider and covers origin, budget denial, transcript matching, cancellation, session isolation, and reconnect. `voice.spec.ts` uses synthetic microphone input, a mocked WebSocket, and actual Web Audio playback. A delayed feedback path feeds rendered audio back into the microphone fixture. CI also verifies the budget migration on a fresh PostgreSQL database.
+
+For a separate live provider check from the repository root on macOS, start the live Compose override and generate two synthetic speech files. The script submits paced PCM through the app over loopback, verifies captions before each commit, and checks color recall through a second connection. It reserves two connections.
+
+```sh
+mkdir -p artifacts/m1-voice
+say -v Samantha 'My fictional reference color is blue. Please remember the color blue.' -o artifacts/m1-voice/first.aiff
+say -v Samantha 'What is my fictional reference color? Please repeat the color.' -o artifacts/m1-voice/second.aiff
+afconvert -f WAVE -d LEI16@24000 -c 1 artifacts/m1-voice/first.aiff artifacts/m1-voice/first.wav
+afconvert -f WAVE -d LEI16@24000 -c 1 artifacts/m1-voice/second.aiff artifacts/m1-voice/second.wav
+uv run --project apps/api --locked python apps/api/tests/live_voice_smoke.py artifacts/m1-voice/first.wav artifacts/m1-voice/second.wav
+```
+
+For the physical gate, use desktop Chrome at the loopback address. Record Chrome version, input and output setup, permission result, waveform activity, caption appearance while speaking, final transcript, and audible reply. Speak over five consecutive replies and record the on-screen delay from detected speech to the cancellation call for each. Separately note whether the sound stopped promptly and whether the next utterance received a clean answer. Repeat the interruption procedure with speakers and a headset, and check recall after stopping and restarting voice. Keep logs and spoken material synthetic. Record skipped device or Safari checks as gaps.
+
+### Audio-device transition retest
+
+Use desktop Chrome and the opt-in local voice stack. Record the Chrome and macOS versions and the selected system input and output. Keep the same tab open so it retains the session cookie. To correlate the hardware action with the browser signal, run this in Chrome DevTools once before starting voice. It reports the event and time only.
+
+```js
+navigator.mediaDevices.addEventListener("devicechange", () => console.info("Media device change", performance.now()));
+```
+
+1. Connect AirPods, select them as the system output, and start voice. Use the synthetic instruction “Remember that my fictional reference color is blue. Tell me what you remember.” Verify the waveform, live captions, and audible reply.
+2. While the reply is audible, remove the AirPods as in the original report. Record whether macOS retains the AirPods route, switches to speakers, or disconnects Bluetooth. Repeat with an explicit switch to built-in speakers in macOS Sound while the AirPods stay connected. Separately disconnect them while a reply is audible.
+3. For an observable device change, expect the active reply to stop, the microphone indicator to clear, and an audio recovery message with **Start voice** available. The completed conversation should remain visible. If the change is handled seamlessly by the OS, verify the reply and next turn are audible on the intended route and the interface returns to listening. Record any clipped speech, silence with a stuck speaking state, duplicate reply, or missing recovery message.
+4. With built-in speakers and microphone selected, click **Start voice** if prompted and ask “What is my fictional reference color?” Check that the waveform and live captions resume, that the answer says blue, and that it plays on the speakers. Switch back to AirPods and repeat. Test a device change while speaking as well. A partial utterance may be discarded after the device change. Completed messages should still be visible.
+5. Report each trigger, the resulting status, which device actually played audio, and whether recall worked. Complete the separate five-interruption physical gate before closing M1.
+
+Playwright covers synthetic `devicechange`, track end, missing and invalid playback, transient and persistent track mute, track/socket cleanup, and history after reconnect. The real Bluetooth transition and audible recovery require physical observation.
+
+### Built-in speaker feedback and interruption retest
+
+Use the updated loopback app in desktop Chrome and open **Voice diagnostics**. Record the Chrome and macOS versions, selected input and output, speaker volume, and the requested and negotiated microphone settings. The timeline contains no device IDs or diagnostic audio.
+
+1. Start with built-in output and input. Ask three brief questions, one at a time. Stay silent until each reply finishes. Each reply should finish audibly and log one render start and end. Check that the only transcripts, commits, and model requests belong to the three deliberate questions, with no playback stop requests during silence.
+2. With built-in speakers and again with AirPods, obtain five consecutive genuine spoken interruptions on each setup. Ask an open-ended fictional support question, interrupt while the reply is audible, and continue the new question naturally. Confirm one accepted onset, one stop request and a render-silence acknowledgment for each interruption, one new transcript, and a subsequent reply. Listen for actual sound stopping separately and record that audio observation alongside graph timing.
+3. Use “remember that my fictional reference color is blue” in the last few turns before an interruption or reconnect. Ask for the color after reconnecting in the same tab. Confirm the answer says blue. Repeat the output switch and recovery procedure above without losing completed messages.
+4. Use separate connections if the existing 75-second or six-turn cap is reached. One opening question plus five interruptions fits the six-turn cap. Stop as soon as a false turn repeats or playback fails, and report which run, whether there was an echo rejection or accepted onset, and the first unexpected commit or model request. Do not use real account details.
+
+Default CI exercises three consecutive playback cycles with an artificial echo loop, a near-end signal over echo, duplicate playback delivery, and device recovery. The speaker, AirPods, room acoustics and audible stop timing are manual checks.
+
+### Response availability retest
+
+Use desktop Chrome at the local app, in one tab. Open **Voice diagnostics** and click **Start voice**. Ask six brief questions on one connection within 75 seconds, waiting for each audible reply before speaking again. Start with “Remember that my fictional reference color is blue.” On turn four, ask the app to repeat the color so it stays in the six-message history. Ask again on the sixth turn. Verify one final transcript, one answer attempt, one answer, and one audio render per intentional turn. The sixth answer should still recall blue. A seventh start should show the existing turn-limit message. Reconnect in the same tab if needed.
+
+The model is instructed to use one sentence of at most 18 words within the existing 96-token output cap. If a capped answer includes a complete sentence, verify the interface labels the shortened reply and plays only that sentence. If transcription succeeds and an answer fails, record the turn number, approximate local time, visible message and diagnostic category. Preserve the server log lines for that time:
+
+```sh
+docker compose logs --timestamps --since 10m app | rg 'voice_turn|voice_answer'
+```
+
+The answer log records HTTP status when available, a known provider error code, latency, and numeric usage or rate-limit headers when present. It omits headers with credentials, prompts, transcript text and raw provider errors. Playback synthesis faults have separate events. Compare the failed generation with any cancellation and subsequent successful answer before repeating the test.
+
+
+### M1 physical acceptance record
+
+The project owner reported a pass on November 26, 2026, using desktop Chrome and commit `3c78bcd44b3932b78a59a157879114aea36942b7`. They confirmed six consecutive voice responses, built-in speaker and AirPods playback, live transcription and waveform feedback, genuine spoken interruptions, absence of unintended audio feedback loops, device-change recovery, and conversation recall. This is user-reported physical evidence. Chrome/macOS versions, raw timing measurements, and separate Safari results were not supplied. Conversation continuity in this M1 test covers the active voice session and reconnect behavior.
+
+The [M1 PR](https://github.com/KTBarnette/SupportPilot/pull/1) records the bounded live provider and simulated regression runs. The [candidate CI run](https://github.com/KTBarnette/SupportPilot/actions/runs/45904596604) passed all five jobs on the physical test revision.

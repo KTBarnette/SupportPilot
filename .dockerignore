@@ -16,6 +16,10 @@
 **/service-account*.json
 **/.netrc
 **/.npmrc
+**/.pgpass
+**/id_rsa
+**/id_ed25519
+**/*.har
 **/*.db
 **/*.db-*
 **/*.sqlite*

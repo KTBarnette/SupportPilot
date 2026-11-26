@@ -1,0 +1,360 @@
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from typing import ClassVar
+
+import anyio
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from supportpilot import voice
+from supportpilot.main import app
+from supportpilot.voice_provider import VoiceAnswer
+
+ORIGIN = "http://127.0.0.1:8765"
+SOCKET = "ws://127.0.0.1:8765/api/voice"
+AUDIO = b"\0" * 4_800
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("SUPPORTPILOT_LIVE_VOICE", "1")
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-placeholder")
+    monkeypatch.setattr(voice, "sessions", {})
+
+    async def synthesize(_text):
+        return b"synthetic wav"
+
+    monkeypatch.setattr(voice, "synthesize", synthesize)
+    with TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}) as browser:
+        yield browser
+
+
+class FakeSocket:
+    def __init__(self):
+        self.queue, self.events = anyio.create_memory_object_stream(10)
+        self.count = 0
+
+    def __aiter__(self):
+        return self.events
+
+    async def send(self, raw):
+        data = json.loads(raw)
+        kind = data["type"]
+        item = {"item_id": str(self.count)}
+        if kind == "input_audio_buffer.append":
+            await self.queue.send(
+                json.dumps(
+                    {
+                        **item,
+                        "type": voice.TRANSCRIPT_EVENT + "delta",
+                        "delta": " test",
+                    }
+                )
+            )
+        if kind == "input_audio_buffer.commit":
+            final = json.dumps(
+                {
+                    **item,
+                    "type": voice.TRANSCRIPT_EVENT + "completed",
+                    "transcript": "synthetic test",
+                }
+            )
+            await self.queue.send(
+                final
+            )  # Completion can arrive before its acknowledgement.
+            await self.queue.send(
+                json.dumps({**item, "type": "input_audio_buffer.committed"})
+            )
+            await self.queue.send(final)
+            self.count += 1
+
+
+class FakeProvider:
+    answers: ClassVar[list] = []
+
+    def __init__(self, _key):
+        self.socket = FakeSocket()
+
+    @asynccontextmanager
+    async def transcription(self):
+        yield self.socket
+
+    async def answer(self, messages):
+        self.answers.append(messages)
+        return VoiceAnswer("synthetic answer")
+
+
+async def allowed():
+    return True
+
+
+def test_disabled_and_cross_origin_fail_before_using_provider(client, monkeypatch):
+    assert (
+        client.post(
+            "/api/sessions", headers={"Origin": "http://untrusted.invalid"}
+        ).status_code
+        == 403
+    )
+    monkeypatch.delenv("SUPPORTPILOT_LIVE_VOICE")
+    assert client.post("/api/sessions").status_code == 503
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(SOCKET):
+        pass
+
+
+def test_budget_fails_closed_before_provider_connection(client, monkeypatch):
+    async def exhausted():
+        return False
+
+    def unexpected_provider(_):
+        pytest.fail("Provider must not be instantiated after budget denial")
+
+    monkeypatch.setattr(voice, "reserve_voice", exhausted)
+    monkeypatch.setattr(voice, "OpenAIVoice", unexpected_provider)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json() == {
+            "type": "error",
+            "message": "Experiment budget exhausted.",
+        }
+
+
+def test_matched_transcription_is_once_and_history_survives_reconnect(
+    client, monkeypatch
+):
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", FakeProvider)
+    monkeypatch.setattr(FakeProvider, "answers", [])
+    assert client.post("/api/sessions").json() == {"history": []}
+    for previous in (0, 2):
+        with client.websocket_connect(SOCKET) as socket:
+            ready = socket.receive_json()
+            assert ready["type"] == "ready"
+            assert len(ready["history"]) == previous
+            socket.send_text("start")
+            socket.send_bytes(AUDIO)
+            assert socket.receive_json() == {
+                "type": "partial",
+                "generation": 1,
+                "text": " test",
+            }
+            socket.send_bytes(AUDIO)
+            socket.send_text("commit")
+            assert socket.receive_json()["type"] == "partial"
+            assert socket.receive_json() == {
+                "type": "final",
+                "generation": 1,
+                "text": "synthetic test",
+            }
+            assert socket.receive_json() == {"type": "answer_request", "generation": 1}
+            assert socket.receive_json() == {
+                "type": "answer",
+                "generation": 1,
+                "text": "synthetic answer",
+            }
+            assert socket.receive_json() == {
+                "type": "playback",
+                "generation": 1,
+                "wav": "c3ludGhldGljIHdhdg==",
+            }
+            socket.close()
+            assert socket.receive()["type"] == "websocket.close"
+    assert [len(messages) for messages in FakeProvider.answers] == [1, 3]
+    assert len(client.post("/api/sessions").json()["history"]) == 4
+    client.cookies.clear()
+    assert client.post("/api/sessions").json() == {"history": []}
+
+
+@pytest.mark.parametrize(
+    ("audio", "limit", "message"),
+    [
+        (b"\0", voice.MAX_AUDIO_BYTES, "Invalid voice input."),
+        (AUDIO, len(AUDIO) - 2, "Audio limit reached. Reconnect to continue."),
+    ],
+)
+def test_oversized_audio_budget_or_malformed_pcm_closes_connection(
+    client,
+    monkeypatch,
+    audio,
+    limit,
+    message,
+):
+    monkeypatch.setattr(voice, "MAX_AUDIO_BYTES", limit)
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", FakeProvider)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        socket.send_text("start")
+        socket.send_bytes(audio)
+        assert socket.receive_json() == {"type": "error", "message": message}
+
+
+def test_new_speech_cancels_an_answer_in_progress(client, monkeypatch):
+    call_states = []
+
+    class SlowFirstAnswer(FakeProvider):
+        async def answer(self, messages):
+            if not call_states:
+                call_states.append("started")
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    call_states.append("cancelled")
+            return VoiceAnswer("current answer")
+
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", SlowFirstAnswer)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        for generation in (1, 2):
+            socket.send_text("start")
+            socket.send_bytes(AUDIO)
+            socket.send_bytes(AUDIO)
+            socket.send_text("commit")
+            assert socket.receive_json()["type"] == "partial"
+            assert socket.receive_json()["type"] == "partial"
+            event = socket.receive_json()
+            assert (event["type"], event["generation"]) == ("final", generation)
+            assert socket.receive_json() == {
+                "type": "answer_request",
+                "generation": generation,
+            }
+        assert socket.receive_json() == {
+            "type": "answer",
+            "generation": 2,
+            "text": "current answer",
+        }
+        assert socket.receive_json()["type"] == "playback"
+        socket.close()
+        assert socket.receive()["type"] == "websocket.close"
+    assert call_states == ["started", "cancelled"]
+    assert [
+        message["role"] for message in client.post("/api/sessions").json()["history"]
+    ] == [
+        "user",
+        "user",
+        "assistant",
+    ]
+
+
+def commit_turn(socket, generation):
+    socket.send_text("start")
+    socket.send_bytes(AUDIO)
+    socket.send_bytes(AUDIO)
+    socket.send_text("commit")
+    assert socket.receive_json()["type"] == "partial"
+    assert socket.receive_json()["type"] == "partial"
+    assert socket.receive_json()["type"] == "final"
+    assert socket.receive_json() == {"type": "answer_request", "generation": generation}
+
+
+def test_six_consecutive_replies_preserve_the_seventh_turn_limit(client, monkeypatch):
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", FakeProvider)
+    monkeypatch.setattr(FakeProvider, "answers", [])
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        for generation in range(1, 7):
+            commit_turn(socket, generation)
+            assert socket.receive_json()["type"] == "answer"
+            assert socket.receive_json()["type"] == "playback"
+        socket.send_text("start")
+        assert socket.receive_json() == {
+            "type": "error",
+            "message": "Turn limit reached. Reconnect to continue.",
+        }
+    assert len(FakeProvider.answers) == 6
+
+
+def test_answer_failure_recovers_in_same_connection_and_keeps_one_reservation(
+    client, monkeypatch
+):
+    reservations = 0
+
+    async def reserve():
+        nonlocal reservations
+        reservations += 1
+        return True
+
+    class LimitedOnce(FakeProvider):
+        async def answer(self, messages):
+            if len(messages) == 1:
+                raise voice.AnswerFailure(
+                    "rate_limit", "OpenAI is rate limiting answers.", 8
+                )
+            return VoiceAnswer("recovered answer")
+
+    monkeypatch.setattr(voice, "reserve_voice", reserve)
+    monkeypatch.setattr(voice, "OpenAIVoice", LimitedOnce)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        commit_turn(socket, 1)
+        assert socket.receive_json() == {
+            "type": "turn_error",
+            "generation": 1,
+            "reason": "rate_limit",
+            "message": "OpenAI is rate limiting answers. Wait at least 8 seconds before trying again.",
+        }
+        commit_turn(socket, 2)
+        assert socket.receive_json()["text"] == "recovered answer"
+        assert socket.receive_json()["type"] == "playback"
+        socket.close()
+        assert socket.receive()["type"] == "websocket.close"
+    assert reservations == 1
+    assert [
+        item["role"] for item in client.post("/api/sessions").json()["history"]
+    ] == [
+        "user",
+        "user",
+        "assistant",
+    ]
+
+
+def test_synthesis_failure_leaves_text_answer_available(client, monkeypatch):
+    async def fail(_text):
+        raise voice.PlaybackError
+
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", FakeProvider)
+    monkeypatch.setattr(voice, "synthesize", fail)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        commit_turn(socket, 1)
+        assert socket.receive_json()["type"] == "answer"
+        assert socket.receive_json() == {"type": "playback_error", "generation": 1}
+        socket.close()
+        assert socket.receive()["type"] == "websocket.close"
+    assert [
+        item["role"] for item in client.post("/api/sessions").json()["history"]
+    ] == [
+        "user",
+        "assistant",
+    ]
+
+
+def test_shortened_answer_keeps_text_and_playback(client, monkeypatch):
+    class CappedProvider(FakeProvider):
+        async def answer(self, _messages):
+            return VoiceAnswer("The fictional answer is blue.", shortened=True)
+
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", CappedProvider)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        commit_turn(socket, 1)
+        assert socket.receive_json() == {
+            "type": "answer",
+            "generation": 1,
+            "text": "The fictional answer is blue.",
+            "shortened": True,
+        }
+        assert socket.receive_json()["type"] == "playback"
+        socket.close()
+        assert socket.receive()["type"] == "websocket.close"

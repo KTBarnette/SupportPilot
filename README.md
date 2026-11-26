@@ -4,7 +4,53 @@ SupportPilot is a technical assessment for a fictional B2B SaaS support agent. T
 
 ## Status
 
-Private repository bootstrap. The approved architecture and validation plan are recorded. Chat, retrieval, live voice, deployment, and the Loom remain pending.
+M1 foundation and voice candidate. The local app serves FastAPI health and readiness endpoints and an opt-in browser voice experiment. The M1 gate remains open. Chat, retrieval, deployment, and the Loom remain pending.
+
+## Run locally
+
+Start Docker Desktop, then run:
+
+```sh
+docker compose up --build --wait
+```
+
+Open http://127.0.0.1:8765. `/api/health` checks process liveness and `/api/ready` requires the local database and pgvector. Run `docker compose down` to stop the stack. The database has no published port and uses passwordless authentication on an isolated Compose network for synthetic local development only. Hosted configuration will use authenticated database access.
+
+For component checks, use Node from `.node-version`, Python from `.python-version`, npm, and uv.
+
+```sh
+(cd apps/api && uv sync --locked && uv run --locked ruff check . && uv run --locked pytest -q)
+(cd apps/web && npm ci && npm run lint && npm run typecheck && npm run build)
+(cd apps/web && npx playwright install chromium && npm run test:e2e)
+```
+
+The Playwright smoke expects the Compose stack to be running. GitHub Actions checks repository hygiene, scans for secrets, audits dependencies, and runs the locked builds and tests. These checks require no paid provider credentials. Live provider and hardware tests have separate acceptance evidence.
+
+## Run the local voice experiment
+
+Set `OPENAI_API_KEY` in the ignored repository-root `.env` with mode `600`. Only the explicit live override passes the key into the backend container at runtime. The local frontend connects to FastAPI on the same origin. Use synthetic speech exclusively.
+
+If you have an existing Compose database from before the voice migration, run the following once while the database is up. It preserves the existing budget counter.
+
+```sh
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/002_voice_budget.sql
+```
+
+```sh
+docker compose -f compose.yml -f compose.voice.yml up --build --wait
+```
+
+Open http://127.0.0.1:8765 in desktop Chrome. Select **Start voice**, permit microphone access, and use a fictional reference color. The microphone waveform tracks audio energy, live captions appear during speech, and the local eSpeak NG engine generates replies for browser playback. Speak during playback to interrupt it. Open **Voice diagnostics** to see the negotiated microphone settings and the browser render and turn timing. Stop and restart voice, then ask for the color to check that the same browser session retains context.
+
+The experiment uses one upstream connection at a time, at most 75 seconds per connection, 60 seconds of submitted audio, and six answer attempts. PostgreSQL reserves $0.03 before each connection and denies connection 31, for a $0.90 total reservation ceiling per retained database. Reservations are per connection and are kept through failures, cancellations and reconnects. Answer failures within an open connection consume no additional reservation. Keep the database volume during the experiment. The six latest bounded messages stay in process memory for this spike and are lost on app restart or session expiry.
+
+Stop voice in the browser when finished. To return to the default credential-free app and retain the local database, run:
+
+```sh
+docker compose up --wait
+```
+
+See the [test plan](TEST_PLAN.md#m1-voice-feasibility) for the synthetic live smoke and physical Chrome procedure.
 
 ## Planning documents
 

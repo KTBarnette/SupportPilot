@@ -15,7 +15,7 @@ flowchart LR
     Agent --> Text
 ```
 
-Build one static Next.js frontend and one FastAPI app, with a single public origin and a private database. Use `apps/web`, `apps/api`, `migrations`, `fixtures`, and `tests/e2e`. Compose supports local development. Railway is the hosting candidate pending approval and a real HTTPS/SSE/WebSocket smoke. Keep deployment manual and record the deployed commit.
+Build one static Next.js frontend and one FastAPI app, with a single public origin and a private database. Use `apps/web`, `apps/api`, `migrations`, `fixtures`, and `apps/web/tests/e2e`. Compose supports local development. Railway is the hosting candidate pending approval and a real HTTPS/SSE/WebSocket smoke. Keep deployment manual and record the deployed commit.
 
 ## Session and streaming contracts
 
@@ -42,8 +42,22 @@ Start with roughly 12 synthetic policies. Split at headings and paragraph bounda
 
 ## Voice and security
 
-Primary route sends browser PCM frames through the app to the realtime transcription provider. Client-side voice activity detection commits input and stops local playback immediately on new speech. Use partial captions for UI and one accepted final item per generation for canonical turns. Browser speech synthesis speaks approved answer units. On reconnect load the shared state and create a new audio connection. An interrupted playback never reverses a committed synthetic action. Evaluate native WebRTC with server sideband if the primary feasibility gate misses.
+Primary route sends browser PCM frames through the app to the realtime transcription provider. Client-side voice activity detection commits input and stops local playback immediately on new speech. Use partial captions for UI and one accepted final item per generation for canonical turns. Browser Web Audio plays approved answer units synthesized locally. On reconnect load the shared state and create a new audio connection. An interrupted playback never reverses a committed synthetic action. Evaluate native WebRTC with server sideband if the primary feasibility gate misses.
 
 Keep upstream credentials server-side. Bound payload size, counts, time, active audio connections, and spend. Require same-origin session mutations, session ownership for queries, minimal logs, and private database networking. Treat user text and retrieved excerpts as untrusted data.
 
 See [realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription), [server-side controls](https://developers.openai.com/api/docs/guides/realtime-server-controls), and [Railway limits](https://docs.railway.com/networking/public-networking/specs-and-limits). Confirm the locked SDK and authorized model availability before live integration.
+
+### M1 implementation
+
+The local Chrome experiment sends mono 24 kHz PCM16 captured in an AudioWorklet. Client-side voice activity detection streams bounded speech audio and commits an utterance after silence. FastAPI uses `gpt-live-transcribe` for Realtime caption deltas and matches the final transcript to the committed item ID. It sends bounded recent history to `gpt-5-nano` through Responses with `store: false` and no tools. FastAPI renders replies offline with Debian bookworm's eSpeak NG 1.51+dfsg-10+deb12u2 and sends the bounded WAV to Chrome over the existing socket. The voice sounds more synthetic than macOS system voices. It adds zero provider calls and exposes the exact audio reference to the browser. A new speech generation cancels local playback and any pending server answer.
+
+The AudioWorklet plays the WAV and compares the microphone with recent rendered samples over a 240 ms delay range before voice detection. It subtracts a high-confidence scaled match from the input and keeps listening for independent speech during playback. Idle onset needs 60 ms above 0.018 RMS. Overlapping playback and its echo tail need 120 ms above 0.025 residual RMS. The capture requests browser echo cancellation and noise suppression with automatic gain control disabled to reduce amplification of residual playback. The additional filter estimates one delayed echo path and needs physical validation under real room, volume and device conditions.
+
+The former browser SpeechSynthesis route exposed no output PCM to this client. Chrome on macOS delegates it to platform speech synthesis. The media capture specification leaves the exact cancellation of `echoCancellation: true` to the user agent. The API settings alone therefore cannot establish that the user's speakers had adequate cancellation. See the [Media Capture specification](https://www.w3.org/TR/mediacapture-streams/#def-constraint-echoCancellation), [Chromium macOS speech backend](https://chromium.googlesource.com/chromium/src/+/HEAD/content/browser/speech/tts_mac.mm), and [Debian eSpeak NG](https://packages.debian.org/bookworm/espeak-ng). A WebRTC-based capture and playout path with a native echo reference remains an alternative if physical feasibility falls short.
+
+Voice diagnostics expose only a bounded local event timeline and selected negotiated track settings. They distinguish accepted microphone onset, a stop request, confirmed silence in an AudioWorklet render quantum, transcript commit, and model request attempt. Render timing excludes device buffering and the acoustic path. No voice audio, transcripts, or hardware IDs enter this diagnostic timeline.
+
+An opaque HttpOnly cookie identifies bounded process-local history for the voice reconnect test. PostgreSQL persists the global experiment reservations. The M2–M5 design still covers durable session and turn state, grounded answers, and cross-modal continuity.
+
+The wire contracts come from the [Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription) and [Responses create reference](https://developers.openai.com/api/reference/resources/responses/methods/create), checked November 26, 2026. The lock pins websockets 16.1.1 and HTTPX 0.29.0. Pricing checked against the [transcription model](https://developers.openai.com/api/docs/models/gpt-live-transcribe) and [answer model](https://developers.openai.com/api/docs/models/gpt-5-nano) pages is $0.017 per minute of audio and $0.05/$0.40 per million input/output text tokens. Reserving $0.03 covers 75 seconds at the audio rate, six requests budgeted at 6,000 input and 96 output tokens each, and additional headroom. This is an application estimate. Provider-billed spend requires separate usage evidence.
