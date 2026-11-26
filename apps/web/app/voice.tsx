@@ -13,7 +13,7 @@ const MIC_CONSTRAINTS = {
 type VoiceEvent =
   | { type: "ready"; history: Message[] }
   | { type: "partial" | "final"; generation: number; text: string }
-  | { type: "answer_request" | "playback_error"; generation: number }
+  | { type: "answer_request" | "playback_error" | "playback_cancelled"; generation: number }
   | { type: "answer"; generation: number; text: string; shortened?: boolean }
   | { type: "playback"; generation: number; wav: string }
   | { type: "turn_error"; generation: number; message: string; reason: string }
@@ -136,6 +136,7 @@ export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice
       let waveTick = 0;
       let acceptedAnswer = 0;
       let acceptedPlayback = 0;
+      let retiredPlayback = 0;
       let playing = 0;
       let cancelRequested: { generation: number; contextTime: number } | undefined;
       let loggedEcho = false;
@@ -164,14 +165,14 @@ export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
           const audio = await context.decodeAudioData(bytes.buffer);
-          if (active.current !== capture || generation !== turn) return;
+          if (active.current !== capture || generation !== turn || turn <= retiredPlayback) return;
           const samples = audio.getChannelData(0).slice();
           playing = turn;
           loggedEcho = false;
           watchPlayback(Math.ceil(audio.duration * 1000) + 5000);
           node.port.postMessage({ type: "play", generation: turn, samples: samples.buffer }, [samples.buffer]);
         } catch {
-          if (active.current === capture && generation === turn) {
+          if (active.current === capture && generation === turn && turn > retiredPlayback) {
             window.clearTimeout(capture.playbackTimer);
             trace(`Turn ${turn}: playback decode failed`);
             setStatus("Playback unavailable. You can keep speaking.");
@@ -217,10 +218,19 @@ export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice
           if (event.shortened) setAnswerNote("The reply reached its output limit. Showing the complete sentence.");
           setStatus("Preparing playback");
           watchPlayback(8000);
-        } else if (event.type === "playback" && event.generation > acceptedPlayback) {
+        } else if (event.type === "playback_cancelled") {
+          retiredPlayback = generation;
+          window.clearTimeout(capture.playbackTimer);
+          if (playing === generation) {
+            node.port.postMessage({ type: "stop", generation });
+            playing = 0;
+          }
+          trace(`Turn ${generation}: playback superseded by another turn`);
+          setStatus("Playback stopped for a newer turn. Listening.");
+        } else if (event.type === "playback" && generation > Math.max(acceptedPlayback, retiredPlayback)) {
           acceptedPlayback = event.generation;
           void play(event.generation, event.wav);
-        } else if (event.type === "playback_error" && generation > acceptedPlayback) {
+        } else if (event.type === "playback_error" && generation > Math.max(acceptedPlayback, retiredPlayback)) {
           window.clearTimeout(capture.playbackTimer);
           trace(`Turn ${generation}: playback synthesis failed`);
           setStatus("Playback unavailable. You can keep speaking.");

@@ -246,6 +246,23 @@ class PostgresSessions:
                 await message(db, token, turn, "user", text)
             return Start(True, old["id"] if old else None)
 
+    @asynccontextmanager
+    async def playback_current(self, token, turn_id, *, guard=False):
+        async with connect() as db:
+            if guard and not await lock_session(db, token):
+                yield False
+                return
+            latest = await one(
+                db,
+                """
+                SELECT turn_id FROM support_events e JOIN support_sessions s ON s.id=e.session_id
+                WHERE session_id=%s AND type='started' AND expires_at > now()
+                ORDER BY e.sequence DESC LIMIT 1
+                """,
+                (token,),
+            )
+            yield bool(latest and latest["turn_id"] == turn_id)
+
     async def _current(self, db, token, turn_id):
         if await lock_session(db, token):
             turn = await active(db, token)

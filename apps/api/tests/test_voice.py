@@ -37,6 +37,7 @@ class FakeSessions:
     def __init__(self):
         self.histories = {}
         self.turns = {}
+        self.latest = {}
 
     async def ensure(self, token):
         if token not in self.histories:
@@ -52,7 +53,12 @@ class FakeSessions:
     async def begin(self, token, turn_id, _modality):
         previous = self.turns.get(token)
         self.turns[token] = turn_id
+        self.latest[token] = turn_id
         return Start(True, previous)
+
+    @asynccontextmanager
+    async def playback_current(self, token, turn_id, *, guard=False):
+        yield self.latest.get(token) == turn_id
 
     async def context(self, token, turn_id, text=None):
         if self.turns.get(token) != turn_id:
@@ -398,3 +404,59 @@ def test_shortened_answer_keeps_text_and_playback(client, monkeypatch):
         assert socket.receive_json()["type"] == "playback"
         socket.close()
         assert socket.receive()["type"] == "websocket.close"
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_same_session_new_turn_retires_committed_voice_playback(client, monkeypatch, queued):
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", FakeProvider)
+
+    async def scenario():
+        store = voice.state.store
+        token, _ = await store.ensure(None)
+        other, _ = await store.ensure(None)
+        turn = uuid4()
+        await store.begin(token, turn, "voice")
+        emitted = asyncio.Queue()
+        release = asyncio.Event()
+        started = asyncio.Event()
+
+        async def synthesize(_text):
+            started.set()
+            if not queued:
+                await release.wait()
+            return b"fixture PCM"
+
+        monkeypatch.setattr(voice, "synthesize", synthesize)
+
+        class Browser:
+            async def send_json(self, value):
+                await emitted.put(value["type"])
+
+        connection = voice.VoiceConnection(Browser(), None, FakeProvider(None), token)
+        connection.generation = 1
+        task = asyncio.create_task(connection.generate(1, turn, [{"role": "user", "content": "test"}]))
+        try:
+            async with asyncio.timeout(3):
+                assert await emitted.get() == "answer_request"
+                assert await emitted.get() == "answer"
+                await started.wait()
+                await store.begin(other, uuid4(), "chat")
+                assert store.latest[token] == turn
+                if queued:
+                    assert await emitted.get() == "playback"
+                await store.begin(token, uuid4(), "chat")
+                release.set()
+                await task
+                assert await emitted.get() == "playback_cancelled"
+                assert emitted.empty()
+                assert (await store.snapshot(token))["history"] == [
+                    {"role": "assistant", "content": "synthetic answer"}
+                ]
+        finally:
+            for pending in (task, connection.playback_watch):
+                if pending:
+                    pending.cancel()
+                    await asyncio.gather(pending, return_exceptions=True)
+
+    asyncio.run(scenario())

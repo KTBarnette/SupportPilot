@@ -92,6 +92,7 @@ class VoiceConnection:
         self.finished_items: set[str] = set()
         self.early_final = None
         self.answer_task = None
+        self.playback_watch = None
 
     async def emit(self, kind: str, **payload) -> None:
         await self.browser.send_json({"type": kind, **payload})
@@ -121,6 +122,10 @@ class VoiceConnection:
                 if self.generation >= MAX_TURNS:
                     raise VoiceLimit("Turn limit reached. Reconnect to continue.")
                 self.generation += 1
+                if self.playback_watch:
+                    self.playback_watch.cancel()
+                    await asyncio.gather(self.playback_watch, return_exceptions=True)
+                    self.playback_watch = None
                 if self.answer_task:
                     self.answer_task.cancel()
                     await asyncio.gather(self.answer_task, return_exceptions=True)
@@ -142,6 +147,14 @@ class VoiceConnection:
                 await send(self.upstream, "input_audio_buffer.commit")
             else:
                 raise VoiceProtocolError
+
+    async def watch_playback(self, generation, turn_id):
+        while generation == self.generation:
+            async with state.store.playback_current(self.token, turn_id) as current:
+                if not current:
+                    await self.emit("playback_cancelled", generation=generation)
+                    return
+            await asyncio.sleep(0.20)
 
     async def generate(
         self, generation: int, turn_id, messages: list[dict[str, str]]
@@ -196,6 +209,7 @@ class VoiceConnection:
                 text=answer.text,
                 **({"shortened": True} if answer.shortened else {}),
             )
+            self.playback_watch = asyncio.create_task(self.watch_playback(generation, turn_id))
             try:
                 wav = await synthesize(answer.text)
             except asyncio.CancelledError:
@@ -211,12 +225,19 @@ class VoiceConnection:
                     await self.emit("playback_error", generation=generation)
                 return
             if generation == self.generation:
-                logger.info("voice_turn generation=%d stage=playback_ready", generation)
-                await self.emit(
-                    "playback",
-                    generation=generation,
-                    wav=base64.b64encode(wav).decode("ascii"),
-                )
+                # Serialize final delivery with canonical turn admission. The watcher
+                # also retires audio already queued when a newer turn is admitted.
+                async with state.store.playback_current(self.token, turn_id, guard=True) as current:
+                    if current:
+                        try:
+                            async with asyncio.timeout(0.5):
+                                await self.emit(
+                                    "playback",
+                                    generation=generation,
+                                    wav=base64.b64encode(wav).decode("ascii"),
+                                )
+                        except TimeoutError:
+                            await self.emit("playback_error", generation=generation)
 
     async def finish_transcript(self, text: str) -> None:
         generation = self.generation
@@ -284,6 +305,8 @@ class VoiceConnection:
         finally:
             if self.answer_task:
                 readers.append(self.answer_task)
+            if self.playback_watch:
+                readers.append(self.playback_watch)
             for task in readers:
                 task.cancel()
             await asyncio.gather(*readers, return_exceptions=True)
