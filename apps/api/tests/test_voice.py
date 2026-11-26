@@ -237,3 +237,101 @@ def test_new_speech_cancels_an_answer_in_progress(client, monkeypatch):
         "user",
         "assistant",
     ]
+
+
+def commit_turn(socket, generation):
+    socket.send_text("start")
+    socket.send_bytes(AUDIO)
+    socket.send_bytes(AUDIO)
+    socket.send_text("commit")
+    assert socket.receive_json()["type"] == "partial"
+    assert socket.receive_json()["type"] == "partial"
+    assert socket.receive_json()["type"] == "final"
+    assert socket.receive_json() == {"type": "answer_request", "generation": generation}
+
+
+def test_six_consecutive_replies_preserve_the_seventh_turn_limit(client, monkeypatch):
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", FakeProvider)
+    monkeypatch.setattr(FakeProvider, "answers", [])
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        for generation in range(1, 7):
+            commit_turn(socket, generation)
+            assert socket.receive_json()["type"] == "answer"
+            assert socket.receive_json()["type"] == "playback"
+        socket.send_text("start")
+        assert socket.receive_json() == {
+            "type": "error",
+            "message": "Turn limit reached. Reconnect to continue.",
+        }
+    assert len(FakeProvider.answers) == 6
+
+
+def test_answer_failure_recovers_in_same_connection_and_keeps_one_reservation(
+    client, monkeypatch
+):
+    reservations = 0
+
+    async def reserve():
+        nonlocal reservations
+        reservations += 1
+        return True
+
+    class LimitedOnce(FakeProvider):
+        async def answer(self, messages):
+            if len(messages) == 1:
+                raise voice.AnswerFailure(
+                    "rate_limit", "OpenAI is rate limiting answers.", 8
+                )
+            return "recovered answer"
+
+    monkeypatch.setattr(voice, "reserve_voice", reserve)
+    monkeypatch.setattr(voice, "OpenAIVoice", LimitedOnce)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        commit_turn(socket, 1)
+        assert socket.receive_json() == {
+            "type": "turn_error",
+            "generation": 1,
+            "reason": "rate_limit",
+            "message": "OpenAI is rate limiting answers. Wait at least 8 seconds before trying again.",
+        }
+        commit_turn(socket, 2)
+        assert socket.receive_json()["text"] == "recovered answer"
+        assert socket.receive_json()["type"] == "playback"
+        socket.close()
+        assert socket.receive()["type"] == "websocket.close"
+    assert reservations == 1
+    assert [
+        item["role"] for item in client.post("/api/sessions").json()["history"]
+    ] == [
+        "user",
+        "user",
+        "assistant",
+    ]
+
+
+def test_synthesis_failure_leaves_text_answer_available(client, monkeypatch):
+    async def fail(_text):
+        raise voice.PlaybackError
+
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", FakeProvider)
+    monkeypatch.setattr(voice, "synthesize", fail)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        commit_turn(socket, 1)
+        assert socket.receive_json()["type"] == "answer"
+        assert socket.receive_json() == {"type": "playback_error", "generation": 1}
+        socket.close()
+        assert socket.receive()["type"] == "websocket.close"
+    assert [
+        item["role"] for item in client.post("/api/sessions").json()["history"]
+    ] == [
+        "user",
+        "assistant",
+    ]

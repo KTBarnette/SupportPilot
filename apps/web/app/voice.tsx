@@ -15,7 +15,7 @@ type VoiceEvent =
   | { type: "partial" | "final" | "answer"; generation: number; text: string }
   | { type: "answer_request" | "playback_error"; generation: number }
   | { type: "playback"; generation: number; wav: string }
-  | { type: "turn_error"; generation: number; message: string }
+  | { type: "turn_error"; generation: number; message: string; reason: string }
   | { type: "error"; message: string };
 
 type Capture = {
@@ -226,6 +226,7 @@ export default function Voice() {
           trace(`Turn ${generation}: playback synthesis failed`);
           setStatus("Playback unavailable. You can keep speaking.");
         } else if (event.type === "turn_error") {
+          trace(`Turn ${generation}: answer failed (${event.reason})`);
           setStatus(event.message);
         }
       };

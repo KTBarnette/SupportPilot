@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import logging
 import os
 import secrets
 import time
@@ -23,6 +24,7 @@ from websockets.exceptions import WebSocketException
 from .voice_playback import PlaybackError, synthesize
 from .voice_provider import (
     SAMPLE_RATE,
+    AnswerFailure,
     OpenAIVoice,
     VoiceProviderError,
     append_audio,
@@ -31,6 +33,7 @@ from .voice_provider import (
 )
 
 router = APIRouter()
+logger = logging.getLogger("uvicorn.error")
 COOKIE = "supportpilot_session"
 SESSION_SECONDS = 1_800
 MAX_SESSIONS = 64
@@ -182,12 +185,30 @@ class VoiceConnection:
 
     async def generate(self, generation: int, messages: list[dict[str, str]]) -> None:
         await self.emit("answer_request", generation=generation)
+        logger.info("voice_turn generation=%d stage=answer_attempted", generation)
         try:
             answer = await self.provider.answer(messages)
-        except VoiceProviderError:
+        except asyncio.CancelledError:
+            logger.info(
+                "voice_turn generation=%d stage=answer_cancelled cause=%s",
+                generation,
+                "superseded" if generation != self.generation else "connection_ended",
+            )
+            raise
+        except AnswerFailure as exc:
             if generation == self.generation:
+                message = str(exc)
+                if exc.retry_after:
+                    message += (
+                        f" Wait at least {exc.retry_after} seconds before trying again."
+                    )
+                elif exc.reason in {"rate_limit", "upstream"}:
+                    message += " Wait briefly before trying again."
                 await self.emit(
-                    "turn_error", generation=generation, message="Answer unavailable."
+                    "turn_error",
+                    generation=generation,
+                    message=message,
+                    reason=exc.reason,
                 )
             return
         if generation == self.generation:
@@ -195,11 +216,20 @@ class VoiceConnection:
             await self.emit("answer", generation=generation, text=answer)
             try:
                 wav = await synthesize(answer)
+            except asyncio.CancelledError:
+                logger.info(
+                    "voice_turn generation=%d stage=playback_cancelled", generation
+                )
+                raise
             except PlaybackError:
+                logger.info(
+                    "voice_turn generation=%d stage=playback_failed", generation
+                )
                 if generation == self.generation:
                     await self.emit("playback_error", generation=generation)
                 return
             if generation == self.generation:
+                logger.info("voice_turn generation=%d stage=playback_ready", generation)
                 await self.emit(
                     "playback",
                     generation=generation,

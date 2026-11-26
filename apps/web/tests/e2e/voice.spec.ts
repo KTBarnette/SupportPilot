@@ -36,7 +36,7 @@ type Fixture = {
   setMuted: (muted: boolean) => void;
 };
 
-async function mockVoice(page: Page, options: { wav?: string; noPlayback?: boolean; duplicate?: boolean } = {}) {
+async function mockVoice(page: Page, options: { wav?: string; noPlayback?: boolean; duplicate?: boolean; failFirst?: boolean } = {}) {
   await page.addInitScript(() => {
     const tracks: MediaStreamTrack[] = [];
     let speech: GainNode;
@@ -103,12 +103,17 @@ async function mockVoice(page: Page, options: { wav?: string; noPlayback?: boole
         socket.send(JSON.stringify({ type: "partial", generation, text: "Synthetic caption" }));
       } else if (message === "commit") {
         commits++;
-        history.push(
-          { role: "user", content: "Synthetic transcript" },
-          { role: "assistant", content: "Synthetic reply" },
-        );
+        history.push({ role: "user", content: "Synthetic transcript" });
         socket.send(JSON.stringify({ type: "final", generation, text: "Synthetic transcript" }));
         socket.send(JSON.stringify({ type: "answer_request", generation }));
+        if (options.failFirst && commits === 1) {
+          socket.send(JSON.stringify({
+            type: "turn_error", generation, reason: "timeout",
+            message: "OpenAI did not answer in time. Try your question again.",
+          }));
+          return;
+        }
+        history.push({ role: "assistant", content: "Synthetic reply" });
         socket.send(JSON.stringify({ type: "answer", generation, text: "Synthetic reply" }));
         const event = JSON.stringify({ type: "playback", generation, wav: options.wav ?? WAV });
         if (!options.noPlayback) socket.send(event);
@@ -246,4 +251,19 @@ test("a brief microphone mute recovers in place and a persistent mute offers rec
   await page.clock.fastForward(1600);
   await expect(status).toContainText("Microphone audio was interrupted.");
   await expect.poll(closed).toBe(1);
+});
+
+
+test("an answer timeout is actionable and the next turn can recover on the same socket", async ({ page }) => {
+  const { converse, startVoice, status, closed } = await mockVoice(page, { failFirst: true });
+  const chat = page.getByRole("list", { name: "Conversation" });
+  await startVoice();
+  await converse();
+  await expect(status).toHaveText("OpenAI did not answer in time. Try your question again.");
+  await expect(page.getByRole("list", { name: "Voice events" })).toContainText("answer failed (timeout)");
+  await expect(chat.getByRole("listitem")).toHaveCount(1);
+  await converse();
+  await expect(status).toHaveText("Speaking");
+  await expect(chat.getByRole("listitem")).toHaveCount(3);
+  expect(closed()).toBe(0);
 });

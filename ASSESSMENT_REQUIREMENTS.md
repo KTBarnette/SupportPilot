@@ -34,6 +34,7 @@ For each verified row append the implementation path, exact test or recording re
 | UI-03 | `apps/web/app/voice.tsx` and `apps/web/public/voice-processor.js` exercised with synthesized browser media by `voice.spec.ts`. | Physical Chrome microphone and waveform, demo C. |
 | UI-04 | `apps/api/supportpilot/voice.py` handles provider deltas and final item matching. Mocked integration and a live synthetic audio smoke cover partial and final captions. | Live physical-browser caption observation, demos C/D. |
 | UI-05 | Browser cancels local synthesis on detected speech. Backend cancels pending answers and rejects stale generations. Deterministic Playwright and Pytest cover both paths. | Five audible physical-device interruptions and timing observations, demo D. |
+| RES-01 | The voice path classifies Responses HTTP failures, timeouts, and incomplete results. Mocked backend and browser tests verify recovery on the same connection and separate synthesis faults. | M6 live failure and resilience evidence. |
 | RES-03 | Live synthetic reconnect reuses the same voice cookie and the answer recalls a fictional detail. | Durable cross-modal continuity remains M2/M5 work, demos C/D. |
 
 The [draft PR evidence](https://github.com/KTBarnette/SupportPilot/pull/1) records the tested revision, validation outcomes, open gates, and financial limits. The assessment rows remain open.

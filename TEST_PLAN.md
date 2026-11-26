@@ -56,3 +56,15 @@ Use the updated loopback app in desktop Chrome and open **Voice diagnostics**. R
 4. Use separate connections if the existing 75-second or six-turn cap is reached. One opening question plus five interruptions fits the six-turn cap. Stop as soon as a false turn repeats or playback fails, and report which run, whether there was an echo rejection or accepted onset, and the first unexpected commit or model request. Do not use real account details.
 
 Default CI exercises three consecutive playback cycles with an artificial echo loop, a near-end signal over echo, duplicate playback delivery, and device recovery. The speaker, AirPods, room acoustics and audible stop timing are manual checks.
+
+### Response availability retest
+
+Use desktop Chrome at the local app, in one tab. Open **Voice diagnostics** and click **Start voice**. Ask six brief questions on one connection within 75 seconds, waiting for each audible reply before speaking again. Start with “Remember that my fictional reference color is blue.” On turn four, ask the app to repeat the color so it stays in the six-message history. Ask again on the sixth turn. Verify one final transcript, one answer attempt, one answer, and one audio render per intentional turn. The sixth answer should still recall blue. A seventh start should show the existing turn-limit message. Reconnect in the same tab if needed.
+
+If transcription succeeds and an answer fails, record the turn number, approximate local time, visible message and diagnostic category. Preserve the server log lines for that time:
+
+```sh
+docker compose logs --timestamps --since 10m app | rg 'voice_turn|voice_answer'
+```
+
+The answer log records HTTP status when available, a known provider error code, latency, and numeric usage or rate-limit headers when present. It omits headers with credentials, prompts, transcript text and raw provider errors. Playback synthesis faults have separate events. Compare the failed generation with any cancellation and subsequent successful answer before repeating the test.
