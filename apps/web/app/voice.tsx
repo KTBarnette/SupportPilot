@@ -11,19 +11,33 @@ type VoiceEvent =
   | { type: "error"; message: string };
 
 type Capture = {
+  events: AbortController;
   context?: AudioContext;
   stream?: MediaStream;
   socket?: WebSocket;
   node?: AudioWorkletNode;
   speech?: SpeechSynthesisUtterance;
+  playbackTimer?: number;
+  captureTimer?: number;
 };
 
+function clearPlayback(capture: Capture, cancel: boolean) {
+  window.clearTimeout(capture.playbackTimer);
+  const speech = capture.speech;
+  capture.speech = undefined;
+  if (!speech) return;
+  speech.onstart = speech.onend = speech.onerror = null;
+  if (cancel) window.speechSynthesis.cancel();
+}
+
 function release(capture: Capture) {
+  capture.events.abort();
+  window.clearTimeout(capture.captureTimer);
+  clearPlayback(capture, true);
   capture.socket?.close();
   capture.node?.disconnect();
   capture.stream?.getTracks().forEach((track) => track.stop());
   if (capture.context) void capture.context.close().catch(() => {});
-  if (capture.speech) window.speechSynthesis?.cancel();
 }
 
 export default function Voice() {
@@ -52,7 +66,11 @@ export default function Voice() {
   }, []);
 
   async function start() {
-    const capture: Capture = {};
+    const capture: Capture = { events: new AbortController() };
+    const listener = { signal: capture.events.signal };
+    function recover(reason: string) {
+      stop(`${reason} Select Start voice to reconnect. Your conversation is kept.`, capture);
+    }
     active.current = capture;
     setEnabled(true);
     setStatus("Connecting");
@@ -70,12 +88,13 @@ export default function Voice() {
       const { history } = await response.json();
       if (active.current !== capture) return;
       setHistory(history);
-      if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
+      const media = navigator.mediaDevices;
+      if (!media?.getUserMedia || !window.AudioContext) {
         throw new Error("Microphone access requires a supported browser on localhost.");
       }
 
       capture.context = new AudioContext({ sampleRate: 24000 });
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await media.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       if (active.current !== capture) {
@@ -83,9 +102,14 @@ export default function Voice() {
         return;
       }
       capture.stream = stream;
-      for (const track of stream.getTracks()) {
-        track.addEventListener("ended", () => stop("Microphone disconnected.", capture));
+      const input = stream.getAudioTracks()[0];
+      const inputLost = () => recover("Microphone disconnected.");
+      if (!input || input.readyState === "ended") {
+        inputLost();
+        return;
       }
+      input.addEventListener("ended", inputLost, listener);
+      stream.addEventListener("removetrack", inputLost, listener);
       const context = capture.context;
       await context.resume();
       await context.audioWorklet.addModule("/voice-processor.js");
@@ -106,6 +130,18 @@ export default function Voice() {
       let waveTick = 0;
       const preRoll: ArrayBuffer[] = [];
 
+      function checkCapture() {
+        if (!ready || active.current !== capture) return;
+        window.clearTimeout(capture.captureTimer);
+        if (input.muted || context.state !== "running") {
+          capture.captureTimer = window.setTimeout(() => {
+            if (input.muted || context.state !== "running") {
+              recover("Microphone audio was interrupted.");
+            }
+          }, 1500);
+        }
+      }
+
       function append(role: Message["role"], text: string) {
         setHistory((previous) => [...previous, { role, content: text }].slice(-6));
       }
@@ -120,15 +156,34 @@ export default function Voice() {
         const speech = new SpeechSynthesisUtterance(text);
         speech.voice = voice;
         capture.speech = speech;
-        const finish = (message: string) => {
-          if (active.current === capture && capture.speech === speech) {
-            capture.speech = undefined;
-            setStatus(message);
-          }
+        const isCurrent = () => active.current === capture && capture.speech === speech;
+        const watchPlayback = (delay: number) => {
+          window.clearTimeout(capture.playbackTimer);
+          capture.playbackTimer = window.setTimeout(() => {
+            if (isCurrent()) recover("Audio playback stopped responding.");
+          }, delay);
         };
-        speech.onend = () => finish("Listening");
-        speech.onerror = () => finish("Playback unavailable. Listening.");
-        setStatus("Speaking");
+        speech.onstart = () => {
+          if (!isCurrent()) return;
+          watchPlayback(45_000);
+          setStatus("Speaking");
+        };
+        speech.onend = () => {
+          if (!isCurrent()) return;
+          clearPlayback(capture, false);
+          setStatus("Listening");
+        };
+        speech.onerror = ({ error }) => {
+          if (!isCurrent()) return;
+          if (error === "audio-hardware" || error === "audio-busy") {
+            recover("Audio output unavailable.");
+            return;
+          }
+          clearPlayback(capture, true);
+          setStatus("Playback unavailable. You can keep speaking.");
+        };
+        setStatus("Preparing playback");
+        watchPlayback(8000);
         synth.speak(speech);
       }
 
@@ -146,6 +201,11 @@ export default function Voice() {
           mute.gain.value = 0;
           node.connect(mute).connect(context.destination);
           ready = true;
+          media.addEventListener("devicechange", () => recover("Audio devices changed."), listener);
+          input.addEventListener("mute", checkCapture, listener);
+          input.addEventListener("unmute", checkCapture, listener);
+          context.addEventListener("statechange", checkCapture, listener);
+          checkCapture();
           setStatus("Listening");
           return;
         }
@@ -181,8 +241,7 @@ export default function Voice() {
           if (voiced < 3) return;
           const detected = performance.now();
           if (capture.speech) {
-            capture.speech = undefined;
-            window.speechSynthesis.cancel();
+            clearPlayback(capture, true);
             setInterruption(Math.round(performance.now() - detected));
           }
           generation++;

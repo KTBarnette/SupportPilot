@@ -29,3 +29,19 @@ uv run --project apps/api --locked python apps/api/tests/live_voice_smoke.py art
 ```
 
 For the physical gate, use desktop Chrome at the loopback address. Record Chrome version, input and output setup, permission result, waveform activity, caption appearance while speaking, final transcript, and audible reply. Speak over five consecutive replies and record the on-screen delay from detected speech to the cancellation call for each. Separately note whether the sound stopped promptly and whether the next utterance received a clean answer. Repeat the interruption procedure with speakers and a headset, and check recall after stopping and restarting voice. Keep logs and spoken material synthetic. Record skipped device or Safari checks as gaps.
+
+### Audio-device transition retest
+
+Use desktop Chrome and the opt-in local voice stack. Record the Chrome and macOS versions and the selected system input and output. Keep the same tab open so it retains the session cookie. To correlate the hardware action with the browser signal, run this in Chrome DevTools once before starting voice. It reports the event and time only.
+
+```js
+navigator.mediaDevices.addEventListener("devicechange", () => console.info("Media device change", performance.now()));
+```
+
+1. Connect AirPods, select them as the system output, and start voice. Use the synthetic instruction “Remember that my fictional reference color is blue. Give me a two-sentence reply.” Verify the waveform, live captions, and audible reply.
+2. While the reply is audible, remove the AirPods as in the original report. Record whether macOS retains the AirPods route, switches to speakers, or disconnects Bluetooth. Repeat with an explicit switch to built-in speakers in macOS Sound while the AirPods stay connected. Separately disconnect them while a reply is audible.
+3. For an observable device change, expect the active reply to stop, the microphone indicator to clear, and an audio recovery message with **Start voice** available. The completed conversation should remain visible. If the change is handled seamlessly by the OS, verify the reply and next turn are audible on the intended route and the interface returns to listening. Record any clipped speech, silence with a stuck speaking state, duplicate reply, or missing recovery message.
+4. With built-in speakers and microphone selected, click **Start voice** if prompted and ask “What is my fictional reference color?” Check that the waveform and live captions resume, that the answer says blue, and that it plays on the speakers. Switch back to AirPods and repeat. Test a device change while speaking as well. A partial utterance may be discarded after the device change. Completed messages should still be visible.
+5. Report each trigger, the resulting status, which device actually played audio, and whether recall worked. Complete the separate five-interruption physical gate before closing M1.
+
+Playwright covers synthetic `devicechange`, track end, audio hardware error, missing playback completion, transient and persistent track mute, track/socket cleanup, and late playback callbacks after reconnect. The real Bluetooth transition and audible recovery require physical observation.
