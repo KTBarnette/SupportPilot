@@ -49,3 +49,14 @@ The [M1 PR evidence](https://github.com/KTBarnette/SupportPilot/pull/1) records 
 | RES-03 | `session_store.py` and migration 003 share one PostgreSQL history across both paths. `chat.spec.ts` checks both recall directions with synthetic audio and provider fixtures, refresh, and session isolation. | Physical desktop Chrome switching and later identity, confirmation and demo evidence. |
 
 The M2 draft PR records the exact candidate, live smoke, CI, and remaining manual gate.
+
+
+## M3 candidate evidence
+
+| ID | Implementation and deterministic evidence | Open acceptance |
+|---|---|---|
+| RAG-01 | Migration 004 and `apps/api/supportpilot/rag` ingest fixture policies, select effective revisions, filter by verified tier, and rank with real exact pgvector cosine distance. Four ordered ranking checks and 21/21 answerable source-group hits passed in `m3_evaluate.py`. | Live embedding entitlement and semantic holdout, demo A. |
+| RAG-02 | Approved fact and evidence checks, account predicates, exact contract arithmetic, and manifest/lease revalidation protect publication. The isolated browser verifies a cited effective revision after refresh. | Authorized live quality assessment and demo A/E. |
+| RAG-03 | All 36 held-out fixtures matched their expected route and claims. The suite covers conflicting, missing, unapproved, ambiguous, and out-of-scope evidence along with account denial and timeout. | Authorized live negative checks and demo E. |
+
+See [M3 evidence](M3_EVIDENCE.md) for the exact baseline, commands, and reconciliation gates.

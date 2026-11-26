@@ -35,6 +35,7 @@ For an existing Compose database, apply the additive migrations while the databa
 ```sh
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/002_voice_budget.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/003_shared_sessions.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/004_policy_grounding.sql
 ```
 
 ```sh
@@ -64,3 +65,15 @@ See the [test plan](TEST_PLAN.md#m1-voice-feasibility) for the synthetic live sm
 - [Definition of done](DEFINITION_OF_DONE.md)
 
 All application and test data are synthetic. Keep actual credentials outside source control.
+
+
+## Offline policy grounding
+
+Use the isolated M3 stack at port 19765. It uses a separate PostgreSQL volume and requires no provider key.
+
+```sh
+docker compose -p supportpilot-m3-test -f compose.yml -f compose.m3-test.yml up --build --wait --wait-timeout 90
+docker compose -p supportpilot-m3-test -f compose.yml -f compose.m3-test.yml exec -T app /app/.venv/bin/python m3_evaluate.py
+```
+
+Open http://127.0.0.1:19765 and ask “How long do I have to request an invoice correction?” The cited result uses the fixture clock. To test paid embeddings later, follow the authorization and migration gates in [M3 evidence](M3_EVIDENCE.md).

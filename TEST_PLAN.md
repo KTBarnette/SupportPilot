@@ -95,3 +95,8 @@ The fixture uses real PostgreSQL and the real app SSE and voice WebSocket endpoi
 3. Say “Remember that my fictional voice reference is cobalt.” Stop voice. Type “What is my fictional voice reference?” Verify the streamed reply says **cobalt**. Consider both references synthetic.
 4. Send a text request and click **Stop reply** while its reply is streaming. Send a follow-up and refresh. The stopped assistant draft should be gone, and the follow-up should be present exactly once.
 5. In an incognito window, open the same app and verify the conversation is empty. Repeat a genuine spoken interruption and a speaker-to-AirPods transition in the original tab, checking the shared transcript after reconnect. Report browser, setup, and observations.
+
+
+## M3 offline acceptance
+
+Run `python3 fixtures/m3/validate_fixtures.py`, then run the isolated PostgreSQL evaluation documented in README.md. Use Chromium against port 19765 for `rag.spec.ts`. This suite covers current invoice citations, citation persistence, clarification, and untrusted tier assertions. The database evaluator covers prepared scope and revision cases, agreement citation and arithmetic, rejected stale publication, and the grounded voice answer path with a provider that fails if called. Record real provider semantic evaluation separately after authorization.

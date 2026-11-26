@@ -7,7 +7,7 @@ Budget is 24 focused hours. Target submission by December 1, 2026, ahead of the 
 | M0 Review | 1.5 | Reconcile requirements, review architecture, and record decisions and assumptions. |
 | M1 Foundation and voice spike | 4.0 | Passed. The owner confirmed the physical Chrome gate on `3c78bcd`; independent review and hosted CI passed. Merged and verified on `1aabcf1`. |
 | M2 Chat and state | 2.5 | Canonical session persists, streams, resumes, and preserves isolation. |
-| M3 Retrieval | 2.5 | Seed versioned policies and pass recall and escalation eval gates. |
+| M3 Retrieval | 2.5 | Dependent implementation and offline evaluation complete. Reconcile with verified main after M2 acceptance. Live semantic recall and grounding gates remain open. |
 | M4 Tools | 3.0 | Model directs tool selection, upgrade flow verifies eligibility, and explicit confirmation returns one receipt across replays. |
 | M5 Integrated voice | 3.5 | Chat, voice, reconnect, interruption, and late events preserve state; waveform and partial captions visibly work. |
 | M6 Observability, resilience, and security | 2.5 | Measured traces and bounded timeout, rate limit, and tool failure behavior. Complete independent security review. |
