@@ -112,25 +112,31 @@ async def extend_session(db, token):
 
 
 async def history(db, token, limit=HISTORY_SIZE):
-    return await rows(
+    data = await rows(
         db,
         """
-        SELECT role, content FROM (
-            SELECT id, role, content FROM support_messages
+        SELECT role, content, citations FROM (
+            SELECT id, role, content, citations FROM support_messages
             WHERE session_id=%s ORDER BY id DESC LIMIT %s
         ) ordered ORDER BY id
     """,
         (token, limit),
     )
+    for item in data:
+        if not item["citations"]:
+            del item["citations"]
+    return data
 
 
-async def message(db, token, turn, role, text):
+async def message(db, token, turn, role, text, citations=()):
     data = {"role": role, "content": text}
+    if citations:
+        data["citations"] = list(citations)
     await db.execute(
         """
-        INSERT INTO support_messages(session_id, role, content) VALUES (%s, %s, %s)
+        INSERT INTO support_messages(session_id, role, content, citations) VALUES (%s, %s, %s, %s)
     """,
-        (token, role, text),
+        (token, role, text, Jsonb(list(citations))),
     )
     await db.execute(
         """
@@ -197,7 +203,7 @@ class PostgresSessions:
                 return None
             return await self._snapshot(db, token)
 
-    async def begin(self, token, turn_id, modality, text=None):
+    async def begin(self, token, turn_id, modality, text=None, *, reserve_chat=True):
         async with connect() as db:
             if not await lock_session(db, token):
                 return Start(False)
@@ -211,12 +217,12 @@ class PostgresSessions:
             )
             if duplicate:
                 return Start(True, duplicate=True)
-            if modality == "chat":
+            if modality == "chat" and reserve_chat:
                 reserved = await one(
                     db,
                     """
                     UPDATE m1_voice_budget SET chat_reservations=chat_reservations+1
-                    WHERE singleton AND reservations * 30 + chat_reservations < 900
+                    WHERE singleton AND reservations * 30 + chat_reservations + policy_seed_reservations < 900
                     RETURNING chat_reservations
                 """,
                 )
@@ -273,14 +279,46 @@ class PostgresSessions:
             await event(db, token, turn, "delta", {"text": chunk})
             return True
 
-    async def finish(self, token, turn_id, status, text=""):
+    async def progress(self, token, turn_id, kind, payload):
+        async with connect() as db:
+            turn = await self._current(db, token, turn_id)
+            if turn:
+                await event(db, token, turn, kind, payload)
+                return True
+        return False
+
+    async def finish(self, token, turn_id, status, text="", *, policy=None):
+        from .rag.retrieval import verify_publication
+
         async with connect() as db:
             turn = await self._current(db, token, turn_id)
             if not turn:
                 return False
             if status == "completed":
+                citations = policy.citations if policy else ()
+                if citations and not await verify_publication(
+                    db, token, citations, policy.account_id, policy.manifest_hash
+                ):
+                    await terminal(
+                        db,
+                        token,
+                        turn,
+                        "failed",
+                        "Policy evidence changed. Ask your question again.",
+                    )
+                    return False
+                if policy:
+                    await event(
+                        db,
+                        token,
+                        turn,
+                        "policy_result",
+                        {"route": policy.route, "reason": policy.reason},
+                    )
+                    if turn["modality"] == "chat":
+                        await event(db, token, turn, "delta", {"text": text})
                 if text:
-                    await message(db, token, turn, "assistant", text)
+                    await message(db, token, turn, "assistant", text, citations)
                 text = ""
             await terminal(db, token, turn, status, text)
             return True

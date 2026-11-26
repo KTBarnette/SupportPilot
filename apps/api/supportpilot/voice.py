@@ -23,11 +23,13 @@ from .conversation import (
     start_worker,
     voice_enabled,
 )
+from .rag import service as rag
 from .voice_playback import PlaybackError, synthesize
 from .voice_provider import (
     SAMPLE_RATE,
     AnswerFailure,
     OpenAIVoice,
+    VoiceAnswer,
     VoiceProviderError,
     append_audio,
     bounded_text,
@@ -64,7 +66,7 @@ async def reserve_voice() -> bool:
     ) as db:
         cursor = await db.execute(
             "UPDATE m1_voice_budget SET reservations = reservations + 1 "
-            "WHERE singleton AND reservations * 30 + chat_reservations <= 870 RETURNING reservations"
+            "WHERE singleton AND reservations * 30 + chat_reservations + policy_seed_reservations <= 870 RETURNING reservations"
         )
         return await cursor.fetchone() is not None
 
@@ -147,7 +149,16 @@ class VoiceConnection:
         await self.emit("answer_request", generation=generation)
         logger.info("voice_turn generation=%d stage=answer_attempted", generation)
         try:
-            answer = await self.provider.answer(messages)
+            policy = await rag.policy_reply(
+                self.token, turn_id, messages, os.getenv("OPENAI_API_KEY")
+            )
+            if policy and policy.route == "cancelled":
+                return
+            answer = (
+                VoiceAnswer(policy.text)
+                if policy
+                else await self.provider.answer(messages)
+            )
         except asyncio.CancelledError:
             logger.info(
                 "voice_turn generation=%d stage=answer_cancelled cause=%s",
@@ -173,7 +184,11 @@ class VoiceConnection:
                 )
             return
         if generation == self.generation and await state.store.finish(
-            self.token, turn_id, "completed", answer.text
+            self.token,
+            turn_id,
+            "completed",
+            answer.text,
+            **({"policy": policy} if policy else {}),
         ):
             await self.emit(
                 "answer",

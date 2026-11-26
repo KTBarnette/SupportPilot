@@ -143,6 +143,20 @@ jobs:
       - name: Stop isolated M2 synthetic stack
         if: always()
         run: docker compose -p supportpilot-m2-test -f compose.yml -f compose.m2-test.yml down -v
+      - name: Start isolated M3 policy stack
+        run: docker compose -p supportpilot-m3-test -f compose.yml -f compose.m3-test.yml up --build --wait --wait-timeout 90
+      - name: Evaluate deterministic policy and scope fixtures
+        run: |
+          python3 fixtures/m3/validate_fixtures.py
+          docker compose -p supportpilot-m3-test -f compose.yml -f compose.m3-test.yml exec -T app /app/.venv/bin/python m3_evaluate.py
+      - name: Verify grounded answers and citations in Chromium
+        working-directory: apps/web
+        env:
+          SUPPORTPILOT_BASE_URL: http://127.0.0.1:19765
+        run: npm run test:e2e -- rag.spec.ts
+      - name: Stop isolated M3 policy stack
+        if: always()
+        run: docker compose -p supportpilot-m3-test -f compose.yml -f compose.m3-test.yml down -v
       - name: Stop the local stack
         if: always()
         run: docker compose down -v

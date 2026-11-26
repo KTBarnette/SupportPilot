@@ -123,3 +123,14 @@ li strong {
     padding-inline: 0.75rem;
   }
 }
+
+.messages .citations {
+  padding-inline-start: 1rem;
+  margin-top: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.messages .citations li {
+  margin: 0.15rem 0;
+  padding: 0;
+}

@@ -1,0 +1,10 @@
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:19765:8080"
+    environment:
+      SUPPORTPILOT_RAG_MODE: offline
+    volumes:
+      - ./apps/api/tests/m3_fixture.py:/app/m3_fixture.py:ro
+      - ./apps/api/tests/m3_evaluate.py:/app/m3_evaluate.py:ro
+    command: ["/app/.venv/bin/uvicorn", "m3_fixture:app", "--host", "0.0.0.0", "--port", "8080", "--ws-max-size", "8192", "--ws-max-queue", "8", "--ws-per-message-deflate", "false"]

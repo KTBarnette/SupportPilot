@@ -1,8 +1,9 @@
 services:
   app:
     ports: !override
-      - "127.0.0.1:18765:8080"
+      - "127.0.0.1:${SUPPORTPILOT_M2_FIXTURE_PORT:-18765}:8080"
     environment:
+      SUPPORTPILOT_M2_FIXTURE_PORT: "${SUPPORTPILOT_M2_FIXTURE_PORT:-18765}"
       SUPPORTPILOT_LIVE_CHAT: "1"
       SUPPORTPILOT_LIVE_VOICE: "1"
       OPENAI_API_KEY: synthetic-fixture

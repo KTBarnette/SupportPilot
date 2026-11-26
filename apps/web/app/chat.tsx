@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Voice, { type VoiceHandle } from "./voice";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Citation = { kind: "policy" | "agreement"; id: string; title: string; revision: string; section: string };
+type Message = { role: "user" | "assistant"; content: string; citations?: Citation[] };
 type Active = { id: string; modality: "chat" | "voice"; draft: string };
 type Snapshot = { history: Message[]; active: Active | null; cursor: number; chat_enabled: boolean; voice_enabled?: boolean };
 type TurnEvent = {
   sequence: number;
   turn_id: string;
   modality: Active["modality"];
-  type: "started" | "message" | "delta" | "completed" | "failed" | "cancelled";
-  payload: { role?: Message["role"]; content?: string; text?: string; message?: string };
+  type: "started" | "message" | "delta" | "completed" | "failed" | "cancelled"
+    | "retrieval_started" | "evidence_checked" | "policy_result";
+  payload: { role?: Message["role"]; content?: string; citations?: Citation[]; text?: string; message?: string };
 };
 
 export default function Chat() {
@@ -61,7 +63,7 @@ export default function Chat() {
       cursor.current = event.sequence;
       const { type, turn_id: id, modality, payload } = event;
       if (type === "message" && payload.role && typeof payload.content === "string") {
-        const message = { role: payload.role, content: payload.content };
+        const message = { role: payload.role, content: payload.content, citations: payload.citations };
         setHistory((current) => [...current, message].slice(-60));
       } else if (type === "started") {
         setActive({ id, modality, draft: "" });
@@ -71,7 +73,9 @@ export default function Chat() {
           ? { ...current, draft: current.draft + (payload.text ?? "") }
           : current);
         setTurnStatus("Receiving reply");
-      } else if (type !== "message") {
+      } else if (type === "retrieval_started" || type === "evidence_checked") {
+        if (modality === "chat") setTurnStatus(type === "retrieval_started" ? "Finding applicable policy" : "Checking policy evidence");
+      } else if (type === "completed" || type === "failed" || type === "cancelled") {
         setActive((current) => current?.id === id ? null : current);
         if (modality === "chat") setTurnStatus(payload.message ?? "");
       }
@@ -158,10 +162,17 @@ export default function Chat() {
       </header>
       <section className="chat" aria-label="Support chat">
         <ol ref={messages} className="messages" aria-label="Conversation" aria-live="polite">
-          {history.map(({ role, content }, index) => (
+          {history.map(({ role, content, citations }, index) => (
             <li key={index} data-role={role}>
               <strong>{role === "user" ? "You" : "SupportPilot"}</strong>
               <div>{content}</div>
+              {citations && citations.length > 0 && (
+                <ul className="citations" aria-label="Sources">
+                  {citations.map((citation) => (
+                    <li key={citation.id}>{citation.title} · {citation.revision} · {citation.section}</li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
           {active?.modality === "chat" && active.draft && (

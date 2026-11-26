@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from . import session_store as state
 from .chat_provider import stream_answer
+from .rag import service as rag
 from .voice_provider import AnswerFailure, bounded_text
 
 router = APIRouter()
@@ -34,6 +35,8 @@ def voice_enabled():
 
 
 def chat_enabled():
+    if rag.mode() == "offline":
+        return True
     return os.getenv("SUPPORTPILOT_LIVE_CHAT") == "1" and bool(
         os.getenv("OPENAI_API_KEY")
     )
@@ -97,6 +100,13 @@ async def run_chat(token, turn_id, key):
             messages = await state.store.context(token, turn_id)
             if messages is None:
                 return
+            policy = await rag.policy_reply(token, turn_id, messages, key)
+            if policy is not None:
+                if policy.route != "cancelled":
+                    await state.store.finish(
+                        token, turn_id, "completed", policy.text, policy=policy
+                    )
+                return
             full = ""
             async with aclosing(stream_answer(key, messages)) as stream:
                 async for delta in stream:
@@ -141,7 +151,9 @@ async def create_turn(turn: TurnRequest, request: Request, response: Response):
     if not text:
         raise HTTPException(422, "Enter a message.")
     try:
-        started = await state.store.begin(token, turn.id, "chat", text)
+        started = await state.store.begin(
+            token, turn.id, "chat", text, reserve_chat=rag.mode() != "offline"
+        )
     except state.BudgetExhausted as exc:
         raise HTTPException(429, "Experiment budget exhausted.") from exc
     except (psycopg.Error, KeyError) as exc:
@@ -151,7 +163,7 @@ async def create_turn(turn: TurnRequest, request: Request, response: Response):
     if not started.duplicate:
         interrupt_worker(token, started.superseded)
         start_worker(
-            token, turn.id, run_chat(token, turn.id, os.environ["OPENAI_API_KEY"])
+            token, turn.id, run_chat(token, turn.id, os.getenv("OPENAI_API_KEY"))
         )
     refresh_cookie(response, token)
     return {"id": str(turn.id)}

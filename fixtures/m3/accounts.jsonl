@@ -1,0 +1,7 @@
+{"account_id":"starter-flex","tier":"Starter","workspace_active":true,"verified_role":"owner","agreement":{"state":"current","revision":"contract-r01","kind":"month_to_month","rule":null}}
+{"account_id":"pro-fee","tier":"Professional","workspace_active":true,"verified_role":"owner","agreement":{"state":"current","revision":"contract-r01","kind":"fixed_term","rule":"FEE20","periods_remaining":3,"eligible_charge_per_period_usd_cents":15000}}
+{"account_id":"pro-waived","tier":"Professional","workspace_active":true,"verified_role":"owner","agreement":{"state":"current","revision":"contract-r01","kind":"fixed_term","rule":"WAIVED"}}
+{"account_id":"ent-active","tier":"Enterprise","workspace_active":true,"verified_role":"owner","agreement":{"state":"current","revision":"contract-r01","kind":"fixed_term","rule":null,"order_form":"order-ent-r01"}}
+{"account_id":"pro-missing","tier":"Professional","workspace_active":true,"verified_role":"owner","agreement":{"state":"unavailable"}}
+{"account_id":"pro-unknown-rule","tier":"Professional","workspace_active":true,"verified_role":"owner","agreement":{"state":"current","revision":"contract-r01","kind":"fixed_term","rule":"UNKNOWN","periods_remaining":2,"eligible_charge_per_period_usd_cents":9999}}
+{"account_id":"pro-rounding","tier":"Professional","workspace_active":true,"verified_role":"owner","agreement":{"state":"current","revision":"contract-r01","kind":"fixed_term","rule":"FEE20","periods_remaining":1,"eligible_charge_per_period_usd_cents":10003}}

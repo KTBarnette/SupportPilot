@@ -1,0 +1,4 @@
+services:
+  app:
+    environment:
+      SUPPORTPILOT_RAG_MODE: live

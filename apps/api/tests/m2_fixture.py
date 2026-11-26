@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import os
 from contextlib import asynccontextmanager
 
 from supportpilot import conversation, voice
@@ -11,7 +12,9 @@ from supportpilot.voice_provider import VoiceAnswer
 
 __all__ = ["app"]
 
-conversation.LOCAL_HOSTS.add("127.0.0.1:18765")
+conversation.LOCAL_HOSTS.add(
+    f"127.0.0.1:{int(os.getenv('SUPPORTPILOT_M2_FIXTURE_PORT', '18765'))}"
+)
 
 
 async def chat_reply(_key, messages):

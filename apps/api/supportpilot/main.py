@@ -27,7 +27,11 @@ def readiness(response: Response) -> dict[str, str]:
                 database_url, connect_timeout=2, options="-c statement_timeout=2000"
             ) as connection:
                 if connection.execute(
-                    "SELECT 1 FROM pg_extension WHERE extname = 'vector'"
+                    """
+                    SELECT 1 FROM pg_extension WHERE extname = 'vector'
+                    AND to_regclass('support_sessions') IS NOT NULL
+                    AND to_regclass('support_policy_seeds') IS NOT NULL
+                    """
                 ).fetchone():
                     return {"status": "ready"}
         except (psycopg.Error, ValueError):

@@ -12,6 +12,7 @@ services:
       - ./migrations/001_enable_vector.sql:/docker-entrypoint-initdb.d/001_enable_vector.sql:ro
       - ./migrations/002_voice_budget.sql:/docker-entrypoint-initdb.d/002_voice_budget.sql:ro
       - ./migrations/003_shared_sessions.sql:/docker-entrypoint-initdb.d/003_shared_sessions.sql:ro
+      - ./migrations/004_policy_grounding.sql:/docker-entrypoint-initdb.d/004_policy_grounding.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "supportpilot_local", "-d", "supportpilot"]
       interval: 2s

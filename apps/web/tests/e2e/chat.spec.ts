@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-test.skip(process.env.SUPPORTPILOT_BASE_URL !== "http://127.0.0.1:18765", "Uses the isolated PostgreSQL provider fixture");
+const fixturePort = process.env.SUPPORTPILOT_M2_FIXTURE_PORT ?? "18765";
+test.skip(process.env.SUPPORTPILOT_BASE_URL !== `http://127.0.0.1:${fixturePort}`, "Uses the isolated PostgreSQL provider fixture");
 
 async function send(page: Page, value: string) {
   await page.getByLabel("Message", { exact: true }).fill(value);
