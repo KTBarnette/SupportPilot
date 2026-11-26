@@ -68,3 +68,10 @@ docker compose logs --timestamps --since 10m app | rg 'voice_turn|voice_answer'
 ```
 
 The answer log records HTTP status when available, a known provider error code, latency, and numeric usage or rate-limit headers when present. It omits headers with credentials, prompts, transcript text and raw provider errors. Playback synthesis faults have separate events. Compare the failed generation with any cancellation and subsequent successful answer before repeating the test.
+
+
+### M1 physical acceptance record
+
+The project owner reported a pass on November 26, 2026, using desktop Chrome and commit `3c78bcd44b3932b78a59a157879114aea36942b7`. They confirmed six consecutive voice responses, built-in speaker and AirPods playback, live transcription and waveform feedback, genuine spoken interruptions, absence of unintended audio feedback loops, device-change recovery, and conversation recall. This is user-reported physical evidence. Chrome/macOS versions, raw timing measurements, and separate Safari results were not supplied. Conversation continuity in this M1 test covers the active voice session and reconnect behavior.
+
+The [M1 PR](https://github.com/KTBarnette/SupportPilot/pull/1) records the bounded live provider and simulated regression runs. The [candidate CI run](https://github.com/KTBarnette/SupportPilot/actions/runs/45904596604) passed all five jobs on the physical test revision.
