@@ -11,11 +11,11 @@ docker compose --env-file /dev/null up --build --wait
 curl --fail http://127.0.0.1:8765/api/ready
 ```
 
-Open [the local app](http://127.0.0.1:8765). Use the isolated M4 tool fixture for an interactive offline demo of policy retrieval and confirmation. It needs a fresh disposable test volume for each flagship receipt.
+Open [the local app](http://127.0.0.1:8765). Use the isolated M4 tool fixture for an interactive offline demo of policy retrieval and confirmation. Start from a fresh named Compose project for each flagship receipt. The PostgreSQL image is now Alpine-based. Preserve older Debian volumes and use a logical dump and restore if you need their contents.
 
 ```sh
 docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml up --build --wait --wait-timeout 90
-docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml exec -T app /app/.venv/bin/python m4_evaluate.py
+docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml exec -T app /app/.venv/bin/python -m supportpilot.rag.seed --input /app/fixtures/m3
 ```
 
 Open [the offline tool demo](http://127.0.0.1:20765). Ask “Can I move to Enterprise, and what fee applies?” Verify `pro-fee` with its code from [the synthetic fixture](fixtures/m4/accounts.json), then ask again. Review the three sources and $90.00 estimate. Select **Confirm simulated request**. Refresh to see the same durable receipt. An outstanding request remains unique across browser sessions.
@@ -27,7 +27,7 @@ Open [the offline tool demo](http://127.0.0.1:20765). Ask “Can I move to Enter
 | Web and API | Static Next.js and FastAPI share one origin. Text streams over SSE, microphone PCM over WebSocket. A bounded event journal supports replay and recovery. |
 | Shared session | An opaque HttpOnly cookie identifies PostgreSQL history, the current turn lease, verified fixture context, confirmation and receipt. Text and final voice transcripts use one agent pipeline. |
 | Policy retrieval | Heading and subsection boundaries keep each clause and its exceptions together. Seeds retain document ID, revision, effective dates, tier, source text, checksum and embedding model. PostgreSQL filters current approved revisions and permitted tiers before exact pgvector cosine ranking. The verifier checks agreed source groups, fact consistency, workspace scope and policy manifest before any claim is published. |
-| Tool orchestration | A bounded state machine selects allowlisted legal steps. It verifies scope, reads subscription and agreement, retrieves applicable policy, and creates a versioned quote. The default planner is deterministic. A future provider-directed selector is an open assessment gate. |
+| Tool orchestration | A bounded state machine selects allowlisted legal steps. It verifies scope, reads subscription and agreement, retrieves applicable policy, and creates a versioned quote. The default selects deterministically. The opt-in Responses planner chooses among legal checks within six calls and a 15-second turn deadline. The server owns scope, publication and confirmation. |
 | Confirmation | The user confirms with a dedicated control. Server transactions recheck ownership, age, policy and version. Unique constraints bind one receipt to the action and one outstanding upgrade to the account and target. Speech, text and retries of a cancelled quote cannot create an action. |
 | Voice | Chromium AudioWorklet captures 24 kHz mono PCM. Local speech detection separates near-end speech from playback echo, interrupts audio immediately, and advances the generation. eSpeak NG renders approved text with the same Worklet reference used for echo suppression. New turns in other tabs retire stale playback. |
 | Reliability | Bounded leases, journal retention, provider deadlines and one explicit eligible chat retry constrain failures. The diagnostics drawer reports safe metadata, latency, counts when available and an estimated text cost. Browser render timing and audible hardware results are separate evidence. |
@@ -43,7 +43,7 @@ Use the root `.env` for a locally authorized provider smoke. Copy `.env.example`
 | `DATABASE_URL` | Compose supplies the local URL. Production requires password authentication, private Railway DNS, a user and database. |
 | `SUPPORTPILOT_ENV`, `SUPPORTPILOT_ORIGIN`, `SUPPORTPILOT_REVIEWER_CODE` | Release profile, canonical HTTPS origin and secret reviewer admission code. |
 | `SUPPORTPILOT_RAG_MODE` | Omit for the basic profile. Set to `offline` for deterministic embeddings or explicitly approved `live` for the provider embedding adapter. |
-| `SUPPORTPILOT_TOOLS` | Set to `offline` with offline RAG for the synthetic tool executor. |
+| `SUPPORTPILOT_TOOLS` | Use `offline` for deterministic selection or `provider` for Responses-based selection. Both require offline RAG. Provider mode also requires the key, explicit paid opt-in, and an available reservation. |
 | `SUPPORTPILOT_LIVE_CHAT`, `SUPPORTPILOT_LIVE_VOICE` | Opt-in runtime provider paths. Local overlays and the physical procedure describe the combinations. |
 | `SUPPORTPILOT_ALLOW_PAID`, `SUPPORTPILOT_RESERVATION_LIMIT_MILLS` | Production requires explicit model-spend opt-in and a cap. Default production cap is zero. Local default is 900 milli-dollars ($0.90). The database rejects spending beyond the configured ceiling. |
 | `PORT` | Production listener port supplied by Railway. Default 8080 inside the container. |
@@ -63,6 +63,6 @@ The private CI workflow runs the complete browser/Compose matrix using synthetic
 
 ## Release status
 
-M1 has historical physical voice evidence. M2–M6 integrated physical and live results are still open. M7 evidence is local HTTPS rehearsal and hosted deterministic CI. The remaining acceptance work includes actual provider chat and grounding, provider-directed tool selection, real device validation on the reconciled candidate, image risk disposition and independent security review, and the authorized Railway HTTPS smoke. The Realtime synthesis alternative is evaluated in the M5 notes. eSpeak remains the implemented renderer.
+M1 has historical physical voice evidence. M2–M6 integrated physical and live results are still open. M7 evidence is local HTTPS rehearsal and hosted deterministic CI. The remaining acceptance work includes actual provider chat and grounding, live acceptance of provider-directed tool selection, real device validation on the closure candidate, image risk disposition and independent security review, and the authorized Railway HTTPS smoke. The Realtime synthesis alternative is evaluated in the M5 notes. eSpeak remains the implemented renderer.
 
-[Architecture](ARCHITECTURE.md) · [M5 physical procedure](M5_EVIDENCE.md) · [M6 evidence](M6_EVIDENCE.md) · [M7 release handoff](M7_EVIDENCE.md) · [Demonstration script](DEMO_SCRIPT.md) · [Submission checklist](SUBMISSION.md)
+[Manual acceptance](MANUAL_ACCEPTANCE.md) · [Engineering closure evidence](RELEASE_CLOSURE.md) · [Architecture](ARCHITECTURE.md) · [M5 physical procedure](M5_EVIDENCE.md) · [M6 evidence](M6_EVIDENCE.md) · [M7 release handoff](M7_EVIDENCE.md) · [Demonstration script](DEMO_SCRIPT.md) · [Submission checklist](SUBMISSION.md)

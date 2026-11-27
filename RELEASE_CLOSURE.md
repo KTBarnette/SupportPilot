@@ -1,0 +1,31 @@
+# SupportPilot engineering closure evidence
+
+November 27, 2026. The private closure branch resumed at `77ea555`, the verified M7 release baseline. The working tree already contained planner, security and PostgreSQL changes. The engineering candidate at `b8cee18775ca45195eccdfd540daf07ed750dfde` reconciles that work and adds the closure regressions. This record and the acceptance package are a documentation follow-up. Main is `1aabcf1` and PR #2 remains draft at M2 `d9b88be`. M7 offline verification and M8 preparation retain their existing milestone status.
+
+## Engineering changes
+
+The custom state machine uses OpenAI Responses to choose from the currently legal checks in provider mode. It sends a normalized request focus and typed summaries of completed checks. Strict function schemas, exact allowlist membership and checked arguments precede execution. The workflow permits at most six selections with a three-second per-call timeout and a 15-second turn deadline. PostgreSQL reserves one milli-dollar per admitted selection against the existing shared cap. Invalid output, timeouts, explicit stop and budget exhaustion end the turn safely. The state machine checks the workspace, applicable agreement and cited policy evidence. Quote preparation is provisional, and only the existing explicit confirmation route can write a simulated receipt. Chat and voice share this executor. Diagnostics expose tool choices, lifecycle timing and available usage estimates.
+
+The adapter uses the locked HTTPX 0.29.0 public client, streaming response and mock transport APIs. No OpenAI SDK is installed. The wire contract was checked against OpenAI's Responses OpenAPI 2.3.0 and official function-calling guide through OpenAI Docs MCP. The chosen model is the existing `gpt-5-nano` alias with documented snapshot `gpt-5-nano-2025-08-07`. OpenAI marks the model deprecated. Entitlement, continued availability, strict call behavior and latency require an authorized live canary. [Responses reference](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Function calling](https://developers.openai.com/api/docs/guides/function-calling) · [Model card](https://developers.openai.com/api/docs/models/gpt-5-nano)
+
+## Verification at the engineering commit
+
+| Check | Command or workflow reference | Result |
+|---|---|---|
+| Backend lint and tests | `cd apps/api` then `uv run --locked ruff check .` and `uv run --locked pytest -q` | Passed. 53 tests, including malformed provider calls, timeout/failure and replay fencing. |
+| Locked Python dependency audit | `uv export --locked --no-emit-project --format requirements.txt --output-file "$depfile"` then `uvx --from pip-audit==2.10.0 pip-audit --require-hashes -r "$depfile"` | No known package vulnerabilities. |
+| Frontend | `cd apps/web` then `npm ci`, `npm run lint`, `npm run typecheck`, `npm run build` and `npm audit --audit-level=high` | Passed. Zero npm vulnerabilities. Local CLI used Node 26.0.0. Docker and hosted CI ran with the pinned 26.13.1. |
+| Secret and diff checks | Gitleaks 8.30.1 `git --redact --log-opts='--all'`, `git diff --check`, hosted Secret scan | Passed. Closure commit scanned in hosted CI. `.env` and local scan artifacts are ignored. |
+| Base Docker and Chromium | `docker compose --env-file /dev/null -p supportpilot-closure-base up --build --wait --wait-timeout 90`, pgvector SQL identity check, bounded eSpeak WAV assertion and `cd apps/web && npm run test:e2e` | PostgreSQL reported pgvector 0.8.7 and zero self-distance. Mono PCM render passed. Ledger remained `0/0/0`. Twelve base Chromium tests passed. Thirteen profile-specific cases are covered below. |
+| Isolated M2–M6 | Use `docker compose --env-file /dev/null -p supportpilot-closure-mN -f compose.yml -f compose.mN-test.yml up --build --wait --wait-timeout 90` for each profile. The [workflow](.github/workflows/ci.yml) records evaluator commands, browser specs and ports. | Local Chromium passed 6 M2, 2 M3, 1 M4, 1 M5 and 1 M6. M3 deterministic policy and ranking evaluation passed. M4 reused schema and all 30 original scenarios passed. The separate mocked HTTP planner checks passed for two tool orders, trace redaction, confirmation idempotency, forged tool rejection and denied spend after 13 synthetic reservations. M5 race/continuity and M6 timeout, 429 and retry evaluators passed. |
+| Local production HTTPS and recovery | `scripts/m7-local-tls.sh`, the [M7 workflow commands](.github/workflows/ci.yml), `python3 scripts/m7-recover.py` | Two Chromium cases passed. Checksum drift rejected readiness. Restart retained the same receipt. Concurrent fake reservations respected a 31-mill test cap. |
+| Branch rehearsal | `scripts/rehearse-release.sh b8cee18` | Replayed tree matched the candidate exactly. |
+| Image builds and dependency verification | `docker buildx build --platform linux/amd64 --load` with `Dockerfile` and `Dockerfile.postgres`. Compose built both native ARM64 images. Trivy 0.76.2 scanned images and exported filesystems. | Both architectures built. The [security audit](SECURITY_AUDIT.md#closure-runtime-verification) records classifications and residual findings. |
+| Hosted engineering run | [GitHub Actions run 46078027536](https://github.com/KTBarnette/SupportPilot/actions/runs/46078027536) | The run targets the exact engineering commit. The hosted job page records each check and result. |
+| Human, live and public checks | [Manual acceptance runbook](MANUAL_ACCEPTANCE.md) and [assessment crosswalk](RELEASE_COMPLIANCE.md) | Pending. This sprint used deterministic, mocked or local system checks and incurred $0.00 provider spend. |
+
+## Release decision
+
+- **GO for local offline human acceptance.** Start with O1–O6 on a fresh named volume. Physical-device and live-provider cases are ready to execute after separate authorization and an approved budget. No human acceptance result has been recorded.
+- **NO-GO for deployment.** Complete authorized live and physical acceptance, review the residual app image findings independently, confirm the final Railway image and ingress, and obtain deployment authorization.
+- **NO-GO for submission.** Verify reviewer repository access, the authorized deployment, a published five-to-eight-minute Loom and all three links before obtaining approval to send.
