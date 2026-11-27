@@ -9,6 +9,7 @@ from . import session_store as state
 
 router = APIRouter()
 TOOL_NAMES = {
+    "verify_identity",
     "get_subscription",
     "get_contract",
     "retrieve_policy",
@@ -17,6 +18,9 @@ TOOL_NAMES = {
 TRACE_TYPES = (
     "started",
     "prompt_profile",
+    "planner_started",
+    "planner_choice",
+    "planner_failed",
     "agent_duration",
     "provider_usage",
     "voice_metric",
@@ -121,13 +125,21 @@ def public_step(row, origin):
                 else "server_monotonic",
             )
     elif (
-        kind.startswith("tool_")
+        (kind.startswith("tool_") or kind == "planner_choice")
         and isinstance(raw.get("tool"), str)
         and raw["tool"] in TOOL_NAMES
     ):
         step["tool"] = raw["tool"]
         if type(raw.get("attempt")) is int and raw["attempt"] in (1, 2):
             step["attempt"] = raw["attempt"]
+    elif kind == "planner_failed":
+        if raw.get("reason") in (
+            "planner_invalid",
+            "planner_unavailable",
+            "planner_timeout",
+            "planner_stopped",
+        ):
+            step["reason"] = raw["reason"]
     elif kind == "failed":
         reason = raw.get("reason")
         if isinstance(reason, str) and reason in RETRYABLE | {

@@ -1,6 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import BoundedSemaphore
 
 import psycopg
 from fastapi import FastAPI, Response
@@ -71,8 +72,23 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+READINESS_SLOTS = BoundedSemaphore(4)
+
+
 @app.get("/api/ready")
 def readiness(response: Response) -> dict[str, str]:
+    if not config.production():
+        return check_database(response)
+    if not READINESS_SLOTS.acquire(blocking=False):
+        response.status_code = 503
+        return {"status": "unavailable"}
+    try:
+        return check_database(response)
+    finally:
+        READINESS_SLOTS.release()
+
+
+def check_database(response: Response) -> dict[str, str]:
     database_url = os.getenv("DATABASE_URL")
     if database_url:
         try:

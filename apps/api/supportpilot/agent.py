@@ -55,7 +55,7 @@ async def reply(token, turn_id, messages, key):
                 if message["role"] == "user" and match:
                     return Reply(f"Your fictional reference is {match[1].lower()}.")
             return Reply("There’s no fictional reference in the recent conversation.")
-    action = await tools.reply(token, turn_id, messages)
+    action = await tools.reply(token, turn_id, messages, key=key)
     if action is not None:
         return Reply(action.text, action.cancelled, upgrade=action.proposal)
     policy = await rag.policy_reply(token, turn_id, messages, key)

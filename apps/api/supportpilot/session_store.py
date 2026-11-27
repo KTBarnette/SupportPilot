@@ -1,3 +1,4 @@
+import asyncio
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -10,13 +11,14 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .config import budget_mills
+from .config import budget_mills, production
 from .voice_provider import bounded_text
 
 SESSION_SECONDS = 1800
 JOURNAL_SIZE = 256
 HISTORY_SIZE = 60
 CONTEXT_SIZE = 6
+DB_SLOTS = asyncio.Semaphore(32)
 
 
 @dataclass(frozen=True)
@@ -44,13 +46,27 @@ class RetryUnavailable(Exception):
 
 
 @asynccontextmanager
+async def connection_slot():
+    if not production():
+        yield
+        return
+    if DB_SLOTS.locked():
+        raise psycopg.OperationalError("Database intake is busy.")
+    async with DB_SLOTS:
+        yield
+
+
+@asynccontextmanager
 async def connect():
-    async with await psycopg.AsyncConnection.connect(
-        os.environ["DATABASE_URL"],
-        connect_timeout=2,
-        options="-c statement_timeout=2000",
-        row_factory=dict_row,
-    ) as db:
+    async with (
+        connection_slot(),
+        await psycopg.AsyncConnection.connect(
+            os.environ["DATABASE_URL"],
+            connect_timeout=2,
+            options="-c statement_timeout=2000",
+            row_factory=dict_row,
+        ) as db,
+    ):
         yield db
 
 
@@ -383,6 +399,21 @@ class PostgresSessions:
             await event(db, token, turn, "delta", {"text": chunk})
             return True
 
+    async def reserve_planner(self, token, turn_id):
+        async with connect() as db:
+            if not await self._current(db, token, turn_id):
+                return False
+            reserved = await one(
+                db,
+                """UPDATE m1_voice_budget SET chat_reservations=chat_reservations+1
+                   WHERE singleton AND reservations * 30 + chat_reservations + policy_seed_reservations < %s
+                   RETURNING chat_reservations""",
+                (budget_mills(),),
+            )
+            if not reserved:
+                raise BudgetExhausted
+            return True
+
     async def progress(self, token, turn_id, kind, payload):
         async with connect() as db:
             turn = await self._current(db, token, turn_id)
@@ -497,6 +528,21 @@ class PostgresSessions:
                     failure = {**failure, "retryable": False}
             await terminal(db, token, turn, status, text, failure)
             return True
+
+    @asynccontextmanager
+    async def replay_current(self, token, sequence):
+        async with connect() as db:
+            current = await lock_session(db, token)
+            row = (
+                await one(
+                    db,
+                    "SELECT 1 FROM support_events WHERE session_id=%s AND sequence=%s",
+                    (token, sequence),
+                )
+                if current
+                else None
+            )
+            yield bool(row)
 
     async def journal(self, token, cursor):
         async with connect() as db:

@@ -105,17 +105,21 @@ def release_config():
     tools = os.getenv("SUPPORTPILOT_TOOLS", "")
     if (
         rag not in {"", "offline", "live"}
-        or tools not in {"", "offline"}
+        or tools not in {"", "offline", "provider"}
         or (tools and rag != "offline")
     ):
         raise ConfigurationError(
-            "Set a supported RAG mode and use offline tools with offline RAG."
+            "Set a supported RAG mode and use tools with offline RAG."
         )
-    live = rag == "live" or any(
-        os.getenv(flag) == "1"
-        for flag in (
-            "SUPPORTPILOT_LIVE_CHAT",
-            "SUPPORTPILOT_LIVE_VOICE",
+    live = (
+        tools == "provider"
+        or rag == "live"
+        or any(
+            os.getenv(flag) == "1"
+            for flag in (
+                "SUPPORTPILOT_LIVE_CHAT",
+                "SUPPORTPILOT_LIVE_VOICE",
+            )
         )
     )
     if live and (not paid_enabled() or not os.getenv("OPENAI_API_KEY", "").strip()):

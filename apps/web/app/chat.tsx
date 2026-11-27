@@ -24,7 +24,7 @@ type TurnEvent = {
 };
 
 const toolLabels: Record<string, string> = {
-  get_subscription: "Subscription", get_contract: "Agreement", retrieve_policy: "Policy evidence", prepare_upgrade: "Upgrade quote",
+  verify_identity: "Workspace identity", get_subscription: "Subscription", get_contract: "Agreement", retrieve_policy: "Policy evidence", prepare_upgrade: "Upgrade quote",
 };
 const progressLabels: Record<string, string> = {
   tool_started: "running", tool_retrying: "retrying", tool_result: "complete", tool_failed: "unavailable",

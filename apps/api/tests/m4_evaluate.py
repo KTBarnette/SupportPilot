@@ -16,6 +16,7 @@ from supportpilot.main import app
 from supportpilot.rag import retrieval
 from supportpilot.rag.seed import seed
 from supportpilot.tools import executor, store
+from supportpilot.tools.planner import ResponsesPlanner
 
 BASE = "http://127.0.0.1:20765"
 QUESTION = "Can I move to Enterprise, and what fee applies?"
@@ -560,6 +561,13 @@ async def remaining(number, browser, token):
             question="What early termination fee applies under my verified contract?",
         )
         assert any("$90.00" in item["content"] for item in old_workspace["history"])
+        buffered, detached = await state.store.journal(token, 0)
+        assert not detached
+        private_event = next(
+            item
+            for item in buffered
+            if "$90.00" in str(item["payload"]) and item["type"] == "message"
+        )
         target = store.fixtures()["pro-waived"]
         response = await browser.post(
             "/api/identity/verify",
@@ -574,6 +582,10 @@ async def remaining(number, browser, token):
         }
         isolated = await history(browser)
         assert isolated["confirmation"] is None and isolated["history"] == []
+        async with state.store.replay_current(
+            token, private_event["sequence"]
+        ) as still_owned:
+            assert not still_owned
         replay, reset = await state.store.journal(token, 0)
         assert reset and not replay
         _, new_workspace = await quote(
@@ -634,6 +646,102 @@ async def run_case(case):
             await remaining(number, browser, token)
 
 
+async def provider_planner_cases():
+    requests = []
+    invalid = False
+
+    def respond(request):
+        assert request.url.host == "api.openai.com"
+        body = json.loads(request.content)
+        context = json.loads(body["input"])
+        options = {tool["name"]: tool for tool in body["tools"]}
+        choice = next(iter(options))
+        argument = {}
+        if "get_subscription" in options and "get_contract" in options:
+            assert context["completed_checks"] == [
+                {"tool": "verify_identity", "status": "passed"}
+            ]
+            if context["request_focus"] == "agreement":
+                choice = "get_contract"
+            else:
+                choice = "get_subscription"
+        if choice == "retrieve_policy":
+            argument["topic"] = options[choice]["parameters"]["properties"]["topic"][
+                "enum"
+            ][-1]
+        if invalid:
+            choice = "create_upgrade_request"
+        requests.append(choice)
+        return httpx.Response(200, json={
+            "status": "completed",
+            "output": [
+                {"type": "reasoning", "summary": [{"text": "private-synthetic-marker"}]},
+                {"type": "function_call", "name": choice, "arguments": json.dumps(argument)},
+            ],
+            "usage": {"input_tokens": 120, "output_tokens": 14},
+        })
+
+    def planner(key):
+        assert key == "synthetic-mock-only"
+        return ResponsesPlanner(key, transport=httpx.MockTransport(respond))
+
+    settings = {
+        "SUPPORTPILOT_TOOLS": "provider",
+        "SUPPORTPILOT_ALLOW_PAID": "1",
+        "SUPPORTPILOT_RESERVATION_LIMIT_MILLS": "13",
+        "OPENAI_API_KEY": "synthetic-mock-only",
+    }
+    with patch.dict(os.environ, settings), patch.object(executor, "ResponsesPlanner", planner):
+        for question, first, second in (
+            ("What fee applies if I upgrade to Enterprise?", "get_contract", "get_subscription"),
+            ("Can I upgrade my plan to Enterprise?", "get_subscription", "get_contract"),
+        ):
+            async with client() as browser:
+                token = await enroll(browser, "pro-fee")
+                turn, snapshot = await quote(browser, token, question=question)
+                expected = ["verify_identity", first, second, "retrieve_policy",
+                            "retrieve_policy", "prepare_upgrade"]
+                assert requests[-6:] == expected
+                journal = await events(token)
+                assert all(str(item["turn_id"]) == str(turn) for item in tool_events(journal))
+                assert [
+                    item["payload"]["tool"] for item in tool_events(journal)
+                    if item["type"] == "tool_started"
+                ] == expected
+                trace = (await browser.get("/api/observability")).json()
+                assert "private-synthetic-marker" not in json.dumps(trace)
+                steps = trace["turns"][0]["steps"]
+                assert [step["tool"] for step in steps if step["type"] == "planner_choice"] == expected
+                assert len([step for step in steps if step["type"] == "provider_usage"]) == 6
+                confirmation = amount(snapshot, 9000)
+                assert not await ledger(token)
+                if first == "get_subscription":
+                    approval = await decision(browser, confirmation)
+                    assert approval.status_code == 200, approval.json()
+                    duplicate = await decision(browser, confirmation)
+                    assert duplicate.json() == approval.json()
+                    assert len(await ledger(token)) == 1
+
+        invalid = True
+        async with client() as browser:
+            token = await enroll(browser, "pro-fee")
+            _, snapshot = await quote(browser, token)
+            assert not snapshot["confirmation"] and not await ledger(token)
+            journal = await events(token)
+            assert not tool_events(journal)
+            assert any(
+                item["type"] == "planner_failed"
+                and item["payload"]["reason"] == "planner_invalid"
+                for item in journal
+            )
+            _, exhausted = await quote(browser, token)
+            assert "reservation limit" in exhausted["history"][-1]["content"]
+            assert not exhausted["confirmation"] and len(requests) == 13
+    budget = (await sql("SELECT chat_reservations FROM m1_voice_budget"))[0]
+    assert budget["chat_reservations"] == len(requests)
+    print("Mocked provider planning passed: two orders, trace, approval, rejection and budget.")
+
+
 async def main():
     assert executor.enabled() and not os.getenv("OPENAI_API_KEY")
     conversation.LOCAL_HOSTS.add("127.0.0.1:20765")
@@ -668,6 +776,12 @@ async def main():
     print(
         f"{len(cases)} M4 acceptance scenarios passed; reservation ledger stayed at zero."
     )
+    try:
+        with patch.object(retrieval, "today", return_value=DAY):
+            await provider_planner_cases()
+    finally:
+        await sql("DELETE FROM support_upgrade_receipts WHERE session_id=ANY(%s)", TOKENS)
+        await sql("DELETE FROM support_sessions WHERE id=ANY(%s)", TOKENS)
 
 
 if __name__ == "__main__":

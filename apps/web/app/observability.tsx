@@ -42,19 +42,19 @@ export default function Observability() {
       <button type="button" onClick={() => void load()} disabled={busy}>Refresh diagnostics</button>
       {status && <p aria-live="polite">{status}</p>}
       {turns.map(({ turn_id, modality, steps }) => {
-        const usage = steps.find((step) => step.type === "provider_usage" && step.estimated_usd !== undefined);
+        const usage = steps.filter((step) => step.type === "provider_usage" && step.estimated_usd !== undefined);
         return (
           <section key={turn_id} aria-label={`Trace for ${modality} turn ${turn_id.slice(0, 8)}`}>
             <p>{modality === "voice" ? "Voice" : "Chat"} turn · {turn_id.slice(0, 8)}</p>
-            <p>{usage
-              ? `${usage.model}: ${usage.input_tokens} input and ${usage.output_tokens} output tokens (provider reported). Estimated text generation cost $${usage.estimated_usd}.`
-              : "Provider token counts and generation cost unavailable."}</p>
+            {usage.length ? usage.map((call, index) => (
+              <p key={index}>{`Call ${index + 1} · ${call.model}: ${call.input_tokens} input and ${call.output_tokens} output tokens (provider reported). Estimated text generation cost $${call.estimated_usd}.`}</p>
+            )) : <p>Provider token counts and generation cost unavailable.</p>}
             <ol>
               {steps.map((step, index) => (
                 <li key={index}>
                   {step.elapsed_ms} ms · {label(step.type)}
                   {step.profile && ` · ${label(step.profile)} · ${step.context_messages} context messages`}
-                  {step.tool && ` · ${label(step.tool)} · attempt ${step.attempt}`}
+                  {step.tool && ` · ${label(step.tool)}${step.attempt ? ` · attempt ${step.attempt}` : ""}`}
                   {step.reason && ` · ${label(step.reason)}`}
                   {step.duration_ms !== undefined && ` · ${label(step.stage ?? "agent")} ${step.duration_ms} ms measured (${label(step.source ?? "unavailable")})`}
                 </li>

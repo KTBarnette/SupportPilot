@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import re
 import time
 from collections.abc import AsyncIterator
@@ -186,6 +187,10 @@ def usage_counts(body: dict) -> dict:
 
 
 def bounded_text(text: str) -> str:
+    for name in ("OPENAI_API_KEY", "SUPPORTPILOT_REVIEWER_CODE"):
+        configured = os.getenv(name, "")
+        if len(configured) >= 16:
+            text = text.replace(configured, "[credential removed]")
     return text.encode("utf-8", errors="ignore")[:MESSAGE_BYTES].decode("utf-8", errors="ignore").strip()
 
 

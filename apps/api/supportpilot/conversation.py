@@ -2,6 +2,7 @@ import asyncio
 import hmac
 import json
 import os
+import re
 from collections import Counter
 from contextlib import aclosing
 from uuid import UUID
@@ -31,10 +32,41 @@ STREAMS_PER_SESSION = 4
 MAX_STREAMS = 48
 
 
+class ReplayInterrupted(Exception):
+    def __init__(self, *, reset=False):
+        self.reset = reset
+
+
 class ScopedEventStream(StreamingResponse):
     def __init__(self, token, content, **kwargs):
         super().__init__(content, **kwargs)
         self.token = token
+
+    async def stream_response(self, send):
+        async def fenced_send(message):
+            body = message.get("body", b"")
+            if not body.startswith(b"id: "):
+                await send(message)
+                return
+            sequence = int(body.split(b"\n", 1)[0][4:])
+            try:
+                async with asyncio.timeout(0.5):
+                    async with state.store.replay_current(self.token, sequence) as current:
+                        if not current:
+                            raise ReplayInterrupted(reset=True)
+                        await send(message)
+            except (TimeoutError, psycopg.Error):
+                # Reconnect from the browser's last delivered event ID.
+                raise ReplayInterrupted from None
+
+        try:
+            await super().stream_response(fenced_send)
+        except ReplayInterrupted as exc:
+            await send({
+                "type": "http.response.body",
+                "body": b"event: reset\ndata: {}\n\n" if exc.reset else b"",
+                "more_body": False,
+            })
 
     async def __call__(self, scope, receive, send):
         if not config.production():
@@ -104,6 +136,15 @@ def session_cookie():
     return REVIEWER_COOKIE if config.production() else COOKIE
 
 
+def candidate_session(cookies):
+    token = cookies.get(session_cookie())
+    if config.production() and (
+        not token or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", token)
+    ):
+        return None
+    return token
+
+
 def refresh_cookie(response, token):
     response.set_cookie(
         session_cookie(),
@@ -122,7 +163,7 @@ async def sessions(request: Request, response: Response):
     if not local_origin(request.headers):
         raise HTTPException(403, "Origin denied.")
     try:
-        candidate = request.cookies.get(session_cookie())
+        candidate = candidate_session(request.cookies)
         if config.production():
             try:
                 body = await request.json()
@@ -156,7 +197,7 @@ async def sessions(request: Request, response: Response):
 def authenticated(request, *, read=False):
     if not local_origin(request.headers, read=read):
         raise HTTPException(403, "Origin denied.")
-    token = request.cookies.get(session_cookie())
+    token = candidate_session(request.cookies)
     if not token:
         raise HTTPException(401, "Start or reconnect your conversation.")
     return token

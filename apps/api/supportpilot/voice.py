@@ -19,9 +19,9 @@ from . import agent
 from . import session_store as state
 from .config import budget_mills
 from .conversation import (
+    candidate_session,
     interrupt_worker,
     local_origin,
-    session_cookie,
     start_worker,
     voice_enabled,
 )
@@ -398,7 +398,7 @@ def bounded_text_delta(text: str) -> str:
 
 @router.websocket("/api/voice")
 async def voice(browser: WebSocket) -> None:
-    token = browser.cookies.get(session_cookie())
+    token = candidate_session(browser.cookies)
     if not local_origin(browser.headers) or not token:
         await browser.close(code=1008)
         return

@@ -1,5 +1,12 @@
-FROM pgvector/pgvector:0.8.7-pg17-trixie@sha256:89947206f52eac3a9df9b663df7e76987cbdc623be6576b3a524953d568700d7
-RUN apt-get update     && apt-get upgrade -y     && command -v setpriv     && rm -rf /var/lib/apt/lists/*
-# The upstream entrypoint uses gosu once to switch to postgres. Use the patched
-# distro privilege-drop tool here instead of the upstream Go helper binary.
-COPY --chmod=0755 scripts/postgres-drop-user.sh /usr/local/bin/gosu
+FROM postgres:17.12-alpine3.24@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73 AS build
+ADD --checksum=sha256:cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85 https://codeload.github.com/pgvector/pgvector/tar.gz/refs/tags/v0.8.7 /tmp/pgvector.tar.gz
+RUN apk add --no-cache build-base linux-headers \
+    && mkdir -p /tmp/pgvector \
+    && tar -xzf /tmp/pgvector.tar.gz --strip-components=1 -C /tmp/pgvector \
+    && make -C /tmp/pgvector -j2 OPTFLAGS='' with_llvm=no \
+    && make -C /tmp/pgvector install DESTDIR=/stage with_llvm=no
+FROM postgres:17.12-alpine3.24@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+RUN apk upgrade --no-cache \
+    && apk add --no-cache su-exec \
+    && ln -sf /sbin/su-exec /usr/local/bin/gosu
+COPY --from=build /stage/ /

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, codex/m4-tool-orchestration, codex/m5-integrated-voice, codex/m6-observability-resilience, codex/m7-release-readiness]
+    branches: [main, codex/m4-tool-orchestration, codex/m5-integrated-voice, codex/m6-observability-resilience, codex/m7-release-readiness, codex/release-engineering-closure]
   pull_request:
 
 permissions:
@@ -159,7 +159,7 @@ jobs:
         run: docker compose -p supportpilot-m3-test -f compose.yml -f compose.m3-test.yml down -v
       - name: Start isolated M4 tool stack
         run: docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml up --build --wait --wait-timeout 90
-      - name: Verify reused database readiness and 30 offline tool scenarios
+      - name: Verify reused database readiness, 30 offline tool scenarios and mocked provider planning
         run: |
           docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml exec -T app /app/.venv/bin/python readiness_regression.py
           docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml exec -T app /app/.venv/bin/python m4_evaluate.py

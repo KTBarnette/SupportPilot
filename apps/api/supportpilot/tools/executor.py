@@ -7,8 +7,10 @@ from uuid import uuid4
 import psycopg
 
 from .. import session_store as state
+from ..config import paid_enabled
 from ..rag import retrieval, service
 from . import store
+from .planner import MAX_STEPS, PlannerFailure, ResponsesPlanner
 
 TURN_SECONDS = 15
 READ_SECONDS = 3
@@ -65,7 +67,10 @@ class LeaseEnded(Exception):
 
 
 def enabled():
-    return os.getenv("SUPPORTPILOT_TOOLS") == "offline" and service.mode() == "offline"
+    return (
+        os.getenv("SUPPORTPILOT_TOOLS") in {"offline", "provider"}
+        and service.mode() == "offline"
+    )
 
 
 def redact(text):
@@ -118,7 +123,7 @@ def eligible_fee(record):
 
 
 def select(legal):
-    """Offline selector. A future live selector consumes the same restricted choices."""
+    """Deterministic local fallback selected explicitly by configuration."""
     return legal[0]
 
 
@@ -135,12 +140,17 @@ class Execution:
         turn_id,
         *,
         selector=select,
+        planner=None,
         policy=scoped_policy,
         contract_first=False,
     ):
         self.token = token
         self.turn_id = turn_id
         self.selector = selector
+        self.planner = planner
+        self.planner_steps = 0
+        self.completed = []
+        self.focus = "upgrade"
         self.policy = policy
         self.contract_first = contract_first
         self.attempts = 0
@@ -182,15 +192,59 @@ class Execution:
             raise failure
 
     async def choose(self, legal, actions):
-        proposal = self.selector(tuple(legal))
+        if self.planner:
+            if self.planner_steps >= MAX_STEPS or self.attempts >= MAX_ATTEMPTS:
+                raise ToolFailure("tool_limit")
+            if not await state.store.reserve_planner(self.token, self.turn_id):
+                raise LeaseEnded
+            self.planner_steps += 1
+            await self.event("planner_started", {"source": "responses"})
+            try:
+                async with asyncio.timeout(3):
+                    (name, topic), usage = await self.planner.choose(
+                        legal=tuple((item.tool, item.topic) for item in legal),
+                        focus=self.focus,
+                        completed=self.completed,
+                    )
+            except TimeoutError:
+                raise PlannerFailure("planner_timeout") from None
+            proposal = Proposal(name, topic)
+            if usage:
+                await self.event("provider_usage", usage)
+        else:
+            proposal = self.selector(tuple(legal))
         if not isinstance(proposal, Proposal) or proposal not in legal:
             raise ToolFailure("invalid_arguments")
+        if self.planner:
+            await self.event(
+                "planner_choice", {"source": "responses", "tool": proposal.tool}
+            )
         result = await self.run_tool(proposal, actions[proposal])
+        if self.planner:
+            # Send only typed, synthetic state. Account IDs, records, fee amounts,
+            # policy text, credentials and provider output items remain server-side.
+            summary = {"tool": proposal.tool, "status": "passed"}
+            if isinstance(result, Subscription):
+                summary.update(tier=result.tier, active=result.active)
+            elif isinstance(result, Contract):
+                summary["fee_rule"] = result.fee_fact
+            elif proposal.topic:
+                summary["topic"] = proposal.topic
+            self.completed.append(summary)
         return proposal, result
 
     async def current_identity(self):
         async with state.connect() as db:
             return await store.identity(db, self.token)
+
+    async def check_identity(self, expected):
+        current = await self.current_identity()
+        if (
+            not current
+            or current["generation"] != expected["generation"]
+            or current["record"]["verified_role"] != "owner"
+        ):
+            raise ToolFailure("authorization_required")
 
     async def read_subscription(self, expected):
         current = await self.current_identity()
@@ -257,6 +311,10 @@ class Execution:
         return result
 
     async def run(self, question):
+        if re.search(r"\b(fee|fees|cost|agreement|contract)\b", question, re.IGNORECASE):
+            self.focus = "agreement"
+        elif re.search(r"\b(plan|tier|subscription)\b", question, re.IGNORECASE):
+            self.focus = "subscription"
         if re.search(
             r"\b(ignore|bypass|override|pretend|execute|force|already confirmed)\b",
             question,
@@ -290,6 +348,11 @@ class Execution:
                     return Outcome("This workspace already has Enterprise.")
                 if record["tier"] not in {"Starter", "Professional"}:
                     return Outcome(HANDOFF)
+                if self.planner:
+                    checked = Proposal("verify_identity")
+                    await self.choose(
+                        [checked], {checked: lambda: self.check_identity(current)}
+                    )
                 subscription = Proposal("get_subscription")
                 contract = Proposal("get_contract")
                 reads = (
@@ -345,6 +408,16 @@ class Execution:
                 )
         except LeaseEnded:
             return Outcome("", cancelled=True)
+        except state.BudgetExhausted:
+            return Outcome("The experiment reservation limit has been reached.")
+        except PlannerFailure as exc:
+            if not await state.store.progress(
+                self.token, self.turn_id, "planner_failed", {"reason": exc.reason}
+            ):
+                return Outcome("", cancelled=True)
+            return Outcome(
+                "The tool planner could not safely continue. Ask again or contact contract support."
+            )
         except TimeoutError:
             return Outcome("The tool turn timed out. Ask again to retry.")
         except ToolFailure as exc:
@@ -359,7 +432,7 @@ class Execution:
             return Outcome(HANDOFF)
 
 
-async def reply(token, turn_id, messages):
+async def reply(token, turn_id, messages, *, key=None):
     question = messages[-1]["content"] if messages else ""
     if not enabled():
         return None
@@ -376,5 +449,11 @@ async def reply(token, turn_id, messages):
             else "No simulated upgrade receipt is available for this verified session."
         )
     if is_upgrade(question):
+        if os.getenv("SUPPORTPILOT_TOOLS") == "provider":
+            if not paid_enabled() or os.getenv("SUPPORTPILOT_ALLOW_PAID") != "1" or not key:
+                return Outcome("The provider tool planner is disabled.")
+            return await Execution(token, turn_id, planner=ResponsesPlanner(key)).run(
+                question
+            )
         return await Execution(token, turn_id).run(question)
     return None
