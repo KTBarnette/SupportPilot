@@ -20,7 +20,7 @@ test("retries a recoverable reply once and displays redacted metrics", async ({ 
   await page.getByText("Turn diagnostics", { exact: true }).click();
   const trace = page.getByRole("region", { name: /Trace for chat turn/ }).first();
   await expect(trace).toContainText("100 input and 20 output tokens (provider reported)");
-  await expect(trace).toContainText("Estimated text generation cost $0.000013000");
+  await expect(trace).toContainText("Estimated text generation cost $0.000020000");
   await expect(trace).toContainText("canonical support v1");
   await expect(trace).not.toContainText(marker);
   await expect(trace).toContainText("measured");

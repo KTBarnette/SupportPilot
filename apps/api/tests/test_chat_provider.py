@@ -51,6 +51,8 @@ def test_chat_forwards_provider_events_incrementally_and_keeps_its_own_output_li
     )
     assert asyncio.run(collect()) == ["First ", "answer."]
     assert len(requests) == 1
+    assert requests[0]["model"] == "gpt-6-luna"
+    assert requests[0]["reasoning"] == {"effort": "none"}
     assert requests[0]["stream"] is True
     assert requests[0]["store"] is False
     assert requests[0]["max_output_tokens"] > ANSWER_TOKENS
@@ -122,3 +124,31 @@ def test_chat_429_classifies_cooldown_without_resubmitting(monkeypatch, body, re
         asyncio.run(collect())
     assert len(requests) == 1 and thrown.value.reason == reason
     assert thrown.value.retry_after == (7 if reason == "rate_limit" else None)
+
+
+def test_diagnostics_preserve_historical_model_and_allowlist_persisted_usage():
+    from datetime import UTC, datetime
+
+    from supportpilot.observability import public_step
+
+    now = datetime.now(UTC)
+    row = {
+        "type": "provider_usage",
+        "created_at": now,
+        "payload": {
+            "model": "gpt-5-nano",
+            "input_tokens": 100,
+            "output_tokens": 20,
+        },
+    }
+    old = public_step(row, now)
+    assert old["model"] == "gpt-5-nano"
+    assert old["estimated_usd"] == "0.000013000"
+
+    row["payload"]["model"] = "gpt-6-luna"
+    current = public_step(row, now)
+    assert current["model"] == "gpt-6-luna"
+    assert current["estimated_usd"] == "0.000020000"
+
+    row["payload"]["model"] = "synthetic-unrecognized-model"
+    assert public_step(row, now) == {"type": "provider_usage", "elapsed_ms": 0}

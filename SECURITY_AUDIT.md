@@ -43,3 +43,22 @@ Trivy 0.76.2 used the vulnerability database dated November 27 at 19:05 UTC. Lay
 | Input validation and prompt injection | Existing bounded mutation bodies, closed identity/confirmation contracts and approved scoped policy catalog remain enforced. The provider planner sees strict legal tool schemas and no raw customer prompt or credential. It rejects invalid calls, including a forged mutation in the mocked integration. |
 | Tool authorization and accounting | Typed server records determine identity, contract, fee and evidence. A separate transactional user confirmation route rechecks ownership and terms and enforces one receipt. Planner selections reserve against the shared atomic cap. |
 | Replay isolation | A workspace switch retires the old journal under the session lock. SSE rechecks journal ownership before sending buffered frames and closes for replay on transient storage failure. The regression checks stale and temporary failure paths, and M4-29 covers real PostgreSQL workspace isolation. |
+
+## Final delivery image review
+
+The baseline's 39 high findings on each architecture represent 12 distinct CVEs. ARM64 and AMD64 agree on affected CVE/package pairs. The installed zstd revisions differ. The dispositions below compare the exported filesystems with Debian's tracker and review the relevant application inputs and privileges. Package status and application reachability are separate. Release sign-off is open.
+
+| Debian component and CVEs | High rows per architecture | Scope and disposition |
+|---|---:|---|
+| ncurses, CVE-2025-69720 | 4 | Debian lists both releases open. The service runs without a TTY or user-supplied terminal definitions. |
+| zstd, CVE-2026-124851 | 1 | Bookworm open, Trixie fixed. The app does not expose a zstd decompression endpoint. |
+| systemd, CVE-2026-16742 | 2 | Bookworm postponed. Reported against library packages from the source. The application container starts Python and has no systemd-homed service or home-record intake. |
+| libsndfile, CVE-2026-37555 | 1 | Bookworm postponed. Linked transitively through eSpeak audio libraries. The backend sends synthetic text to eSpeak and consumes its generated PCM WAV. Incoming voice frames are raw PCM. The affected file decoder has no user-facing intake. |
+| gzip, CVE-2026-41992 | 1 | Bookworm postponed, Trixie fixed. There is no LZH upload or decompression workflow. |
+| util-linux, CVE-2026-53613, CVE-2026-53615 and CVE-2026-78410 | 24 | Bookworm open. Trixie fixes the first two. The app has no mount or partition workflow, runs as UID 10001 and has no app volume in Railway IaC. The delivery Dockerfile removes elevated permission bits from mount and umount. Retain default container restrictions and verify the actual runtime before opening access. |
+| ACL, CVE-2026-54369 | 1 | Bookworm postponed. The app exposes neither filesystem ACL changes nor user-supplied symlinks. |
+| zlib, CVE-2026-85091 | 1 | Bookworm open, Trixie fixed. The reported path is zlib's gzip file reader. The application has no user-supplied gzip file workflow. |
+| libX11, CVE-2026-88806 | 3 | Bookworm postponed. The application has no X server connection or display socket. The speech subprocess receives a restricted environment. |
+| Perl, CVE-2026-9538 | 1 | Bookworm postponed. The service neither runs Perl archive processing nor accepts tar uploads. |
+
+The Trixie experiment fixed five of the baseline CVEs and removed the critical scanner entry. Its scan reported 57 high rows per architecture, including new QUIC, SQLite and util-linux findings. Trixie's util-linux has a runtime dependency on SQLite. The delivery candidate retains Bookworm and hardens mount permissions. Trivy 0.76.2 rescanned both exported delivery filesystems. Each still reported 39 high rows with zero vendor fixes listed and the existing inapplicable MiniZip label. Non-root smoke checks confirmed the permission bits are cleared and PCM synthesis works on both architectures. The independent reviewer still needs to approve the residual risk against the exact deployed image digests and hosting configuration. [Debian tracker data](https://security-tracker.debian.org/tracker/data/json) · [Debian util-linux advisories](https://security-tracker.debian.org/tracker/source-package/util-linux)

@@ -125,7 +125,7 @@ class ResponsesPlanner:
             "tool_choice": "required",
             "parallel_tool_calls": False,
             "max_output_tokens": MAX_OUTPUT_TOKENS,
-            "reasoning": {"effort": "minimal"},
+            "reasoning": {"effort": "none"},
             "store": False,
         }
         try:
