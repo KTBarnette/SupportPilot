@@ -60,3 +60,14 @@ The M2 draft PR records the exact candidate, live smoke, CI, and remaining manua
 | RAG-03 | All 36 held-out fixtures matched their expected route and claims. The suite covers conflicting, missing, unapproved, ambiguous, and out-of-scope evidence along with account denial and timeout. | Authorized live negative checks and demo E. |
 
 See [M3 evidence](M3_EVIDENCE.md) for the exact baseline, commands, and reconciliation gates.
+
+## M4 candidate evidence
+
+| ID | Offline verification | Remaining acceptance |
+|---|---|---|
+| ORCH-01 | `tools/executor.py` dispatches an allowlisted next step under a shared deadline and attempt ceiling. M4-01/02, 13 and 21–24 cover alternate legal orders, illegal proposals, timeout, retry, and cancellation. | Provider-directed selection and live execution trace. |
+| ORCH-02 | Migration 005, `tools/store.py`, the M3 verifier and the chat/voice turn entry points cover identity, contract evidence, eligibility, $90.00, explicit approval and a single durable simulated receipt. M4-01–20 and 25–30 and `tools.spec.ts` exercise the gates. | Physical Chrome shared-mode confirmation and flagship demo B. |
+| ORCH-03 / UI-02 | The existing SSE journal emits actual dispatch, retry, result and failure. M4-21 and 26 validate order and replay. `tools.spec.ts` observes an active step and confirmation control. | Live progress recording in demos B/F. |
+| RES-02 | M4-21–27 cover transient failure, timeout, retry exhaustion, dead turns, database rollback, and restored durable state. | Authorized live resilience validation and demo F. |
+
+See the [M4 evidence and handoff](M4_EVIDENCE.md) for tested revisions, reproduction, and dependency reconciliation.

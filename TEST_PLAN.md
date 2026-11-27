@@ -100,3 +100,7 @@ The fixture uses real PostgreSQL and the real app SSE and voice WebSocket endpoi
 ## M3 offline acceptance
 
 Run `python3 fixtures/m3/validate_fixtures.py`, then run the isolated PostgreSQL evaluation documented in README.md. Use Chromium against port 19765 for `rag.spec.ts`. This suite covers current invoice citations, citation persistence, clarification, and untrusted tier assertions. The database evaluator covers prepared scope and revision cases, agreement citation and arithmetic, rejected stale publication, and the grounded voice answer path with a provider that fails if called. Record real provider semantic evaluation separately after authorization.
+
+## M4 synthetic tools
+
+Run all 30 scenario IDs from `fixtures/m4/acceptance.json` via `m4_evaluate.py` on the credential-free Compose stack. The evaluator drives the shared application, PostgreSQL and pgvector, fixes policy time, and injects deterministic tool and storage faults. Run `tools.spec.ts` after the evaluator to capture the browser path. For setup and the remaining physical and provider gates, see [M4 evidence](M4_EVIDENCE.md).

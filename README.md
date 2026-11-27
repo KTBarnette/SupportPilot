@@ -36,6 +36,7 @@ For an existing Compose database, apply the additive migrations while the databa
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/002_voice_budget.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/003_shared_sessions.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/004_policy_grounding.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot < migrations/005_upgrade_requests.sql
 ```
 
 ```sh
@@ -77,3 +78,16 @@ docker compose -p supportpilot-m3-test -f compose.yml -f compose.m3-test.yml exe
 ```
 
 Open http://127.0.0.1:19765 and ask “How long do I have to request an invoice correction?” The cited result uses the fixture clock. To test paid embeddings later, follow the authorization and migration gates in [M3 evidence](M3_EVIDENCE.md).
+
+## Offline upgrade orchestration
+
+Start the isolated fixture, then seed its synthetic M3 policies and run the M4 acceptance suite.
+
+```sh
+docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml up --build --wait --wait-timeout 90
+docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml exec -T app /app/.venv/bin/python m4_evaluate.py
+```
+
+Open http://127.0.0.1:20765. Ask “Can I move to Enterprise, and what fee applies?”, verify the synthetic `pro-fee` workspace with its code in [the fixture](fixtures/m4/accounts.json), then ask again. Review the cited $90.00 estimate and confirm with the button. Refresh to see the same receipt. Use a fresh isolated test volume for a repeat demonstration because the outstanding simulated request is deduplicated across browser sessions.
+
+See the [November 27 handoff](M4_EVIDENCE.md) for dependency reconciliation, exact local checks, and outstanding acceptance.
