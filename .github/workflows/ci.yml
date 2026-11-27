@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, codex/m4-tool-orchestration, codex/m5-integrated-voice]
+    branches: [main, codex/m4-tool-orchestration, codex/m5-integrated-voice, codex/m6-observability-resilience]
   pull_request:
 
 permissions:
@@ -181,6 +181,16 @@ jobs:
       - name: Stop isolated M5 voice stack
         if: always()
         run: docker compose --env-file /dev/null -p supportpilot-m5-test -f compose.yml -f compose.m5-test.yml down -v
+      - name: Start isolated M6 recovery stack
+        run: docker compose --env-file /dev/null -p supportpilot-m6-test -f compose.yml -f compose.m6-test.yml up --build --wait --wait-timeout 90
+      - name: Verify scoped traces and recover from deterministic provider failures
+        run: |
+          docker compose --env-file /dev/null -p supportpilot-m6-test -f compose.yml -f compose.m6-test.yml exec -T app /app/.venv/bin/python m6_evaluate.py
+          cd apps/web
+          SUPPORTPILOT_BASE_URL=http://127.0.0.1:22765 npm run test:e2e -- observability.spec.ts
+      - name: Stop isolated M6 recovery stack
+        if: always()
+        run: docker compose --env-file /dev/null -p supportpilot-m6-test -f compose.yml -f compose.m6-test.yml down -v
       - name: Stop the local stack
         if: always()
         run: docker compose down -v

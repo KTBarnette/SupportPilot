@@ -6,6 +6,7 @@ from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 
 from .conversation import router as conversation_router
+from .observability import router as observability_router
 from .tools.routes import router as tools_router
 from .voice import router as voice_router
 
@@ -13,6 +14,18 @@ app = FastAPI(title="SupportPilot", docs_url=None, redoc_url=None, openapi_url=N
 app.include_router(conversation_router)
 app.include_router(voice_router)
 app.include_router(tools_router)
+app.include_router(observability_router)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/api/health")

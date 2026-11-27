@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from . import agent
 from . import session_store as state
 from .chat_provider import stream_answer
+from .observability import note, recovery, usage_fields
 from .rag import service as rag
 from .tools import executor as tools
 from .voice_provider import AnswerFailure, bounded_text
@@ -94,10 +95,22 @@ def authenticated(request, *, read=False):
 
 class TurnRequest(BaseModel):
     id: UUID
-    text: str = Field(min_length=1, max_length=800)
+    text: str | None = Field(default=None, min_length=1, max_length=800)
+    retry_of: UUID | None = None
 
 
 async def run_chat(token, turn_id, key):
+    clock = asyncio.get_running_loop()
+    started = clock.time()
+
+    async def duration():
+        await note(
+            token,
+            turn_id,
+            "agent_duration",
+            {"elapsed_ms": round((clock.time() - started) * 1000)},
+        )
+
     try:
         async with asyncio.timeout(15):
             messages = await state.store.context(token, turn_id)
@@ -106,10 +119,14 @@ async def run_chat(token, turn_id, key):
             response = await agent.reply(token, turn_id, messages, key)
             if response is not None:
                 if not response.cancelled:
+                    await duration()
                     await response.publish(state.store, token, turn_id)
                 return
             full = ""
-            async with aclosing(stream_answer(key, messages)) as stream:
+            counts = {}
+            async with aclosing(
+                stream_answer(key, messages, on_usage=counts.update)
+            ) as stream:
                 async for delta in stream:
                     if not delta:
                         continue
@@ -125,19 +142,23 @@ async def run_chat(token, turn_id, key):
                 raise AnswerFailure(
                     "no_text", "The provider returned an empty reply. Try again."
                 )
+            usage = usage_fields(counts)
+            if usage:
+                await note(token, turn_id, "provider_usage", usage)
+            await duration()
             await state.store.finish(token, turn_id, "completed", full.strip())
     except asyncio.CancelledError:
         # The route or superseding turn has already stopped the durable lease.
         raise
-    except AnswerFailure as exc:
-        await state.store.finish(token, turn_id, "failed", str(exc))
-    except TimeoutError:
-        await state.store.finish(
-            token,
-            turn_id,
-            "failed",
-            "The reply timed out. Send a new message to continue.",
+    except (AnswerFailure, TimeoutError) as exc:
+        error = (
+            exc
+            if isinstance(exc, AnswerFailure)
+            else AnswerFailure("timeout", "The reply timed out.")
         )
+        message, failure = recovery(error)
+        await duration()
+        await state.store.finish(token, turn_id, "failed", message, failure=failure)
     except psycopg.Error:
         # The lease expires in PostgreSQL if storage cannot record the failure now.
         return
@@ -148,13 +169,30 @@ async def create_turn(turn: TurnRequest, request: Request, response: Response):
     token = authenticated(request)
     if not chat_enabled():
         raise HTTPException(503, "Live chat is disabled.")
-    text = bounded_text(tools.redact(turn.text))
-    if not text:
+    if (turn.text is None) == (turn.retry_of is None):
+        raise HTTPException(422, "Enter a message or select a failed reply to retry.")
+    text = bounded_text(tools.redact(turn.text)) if turn.text is not None else None
+    if not turn.retry_of and not text:
         raise HTTPException(422, "Enter a message.")
     try:
         started = await state.store.begin(
-            token, turn.id, "chat", text, reserve_chat=rag.mode() != "offline"
+            token,
+            turn.id,
+            "chat",
+            text,
+            reserve_chat=rag.mode() != "offline",
+            retry_of=turn.retry_of,
         )
+    except state.RetryUnavailable as exc:
+        if exc.wait_seconds:
+            raise HTTPException(
+                429,
+                "This reply is still cooling down.",
+                headers={"Retry-After": str(exc.wait_seconds)},
+            ) from exc
+        raise HTTPException(
+            409, "This reply is no longer eligible for retry. Send a new message."
+        ) from exc
     except state.BudgetExhausted as exc:
         raise HTTPException(429, "Experiment budget exhausted.") from exc
     except (psycopg.Error, KeyError) as exc:

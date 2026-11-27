@@ -62,3 +62,63 @@ def test_disconnected_provider_does_not_signal_completion(monkeypatch):
     )
     with pytest.raises(AnswerFailure, match="ended before"):
         asyncio.run(collect())
+
+
+def test_chat_reports_only_allowed_token_counts_from_completion(monkeypatch):
+    counts = []
+    use_responses(
+        monkeypatch,
+        [
+            {"type": "response.output_text.delta", "delta": "Answer."},
+            {
+                "type": "response.completed",
+                "response": {
+                    "instructions": "Internal input marker",
+                    "usage": {
+                        "input_tokens": 0,
+                        "output_tokens": 20,
+                        "vendor_metadata": "Private marker",
+                    },
+                },
+            },
+        ],
+    )
+
+    async def collect_usage():
+        return [
+            chunk
+            async for chunk in chat_provider.stream_answer(
+                "synthetic-key",
+                [{"role": "user", "content": "Fictional input."}],
+                on_usage=counts.append,
+            )
+        ]
+
+    assert asyncio.run(collect_usage()) == ["Answer."]
+    assert counts == [{"input_tokens": 0, "output_tokens": 20}]
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ({"error": {"code": "rate_limit_exceeded"}}, "rate_limit"),
+        ({"error": {"code": "insufficient_quota"}}, "quota"),
+    ],
+)
+def test_chat_429_classifies_cooldown_without_resubmitting(monkeypatch, body, reason):
+    client = httpx.AsyncClient
+    requests = []
+
+    def reject(request):
+        requests.append(request.url)
+        return httpx.Response(429, json=body, headers={"Retry-After": "7"})
+
+    monkeypatch.setattr(
+        chat_provider.httpx,
+        "AsyncClient",
+        lambda **kw: client(transport=httpx.MockTransport(reject), **kw),
+    )
+    with pytest.raises(AnswerFailure) as thrown:
+        asyncio.run(collect())
+    assert len(requests) == 1 and thrown.value.reason == reason
+    assert thrown.value.retry_after == (7 if reason == "rate_limit" else None)

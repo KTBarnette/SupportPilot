@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Voice, { type VoiceHandle } from "./voice";
+import Observability from "./observability";
 
 type Citation = { kind: "policy" | "agreement"; id: string; title: string; revision: string; section: string };
 type Message = { role: "user" | "assistant"; content: string; citations?: Citation[] };
@@ -9,15 +10,17 @@ type Active = { id: string; modality: "chat" | "voice"; draft: string };
 type Quote = { target_tier: "Enterprise"; fee_usd_cents: number; currency: "USD"; citations: Citation[] };
 type Confirmation = { confirmation_id: string; expires_at: string; snapshot: Quote };
 type Receipt = Quote & { receipt_id: string; recorded_at: string };
-type Snapshot = { history: Message[]; active: Active | null; cursor: number; chat_enabled: boolean; voice_enabled?: boolean; tools_enabled?: boolean; confirmation?: Confirmation | null; receipts?: Receipt[]; voice_metrics?: Record<string, number>; activity?: { type: string; tool: string | null } | null };
+type Retry = { turn_id: string; available_at: string };
+type Snapshot = { history: Message[]; active: Active | null; cursor: number; chat_enabled: boolean; voice_enabled?: boolean; tools_enabled?: boolean; confirmation?: Confirmation | null; receipts?: Receipt[]; voice_metrics?: Record<string, number>; activity?: { type: string; tool: string | null } | null; retry?: Retry | null };
 type TurnEvent = {
   sequence: number;
   turn_id: string;
   modality: Active["modality"];
+  timestamp?: string;
   type: "started" | "message" | "delta" | "completed" | "failed" | "cancelled"
     | "retrieval_started" | "evidence_checked" | "policy_result" | "tool_started" | "tool_retrying"
     | "tool_result" | "tool_failed" | "confirmation_required" | "confirmation_cancelled" | "action_recorded" | "voice_metric";
-  payload: { role?: Message["role"]; content?: string; citations?: Citation[]; text?: string; message?: string; tool?: string; confirmation_id?: string; expires_at?: string; snapshot?: Quote; receipt?: Receipt; stage?: string; elapsed_ms?: number; source?: string };
+  payload: { role?: Message["role"]; content?: string; citations?: Citation[]; text?: string; message?: string; tool?: string; confirmation_id?: string; expires_at?: string; snapshot?: Quote; receipt?: Receipt; stage?: string; elapsed_ms?: number; source?: string; retryable?: boolean; retry_seconds?: number };
 };
 
 const toolLabels: Record<string, string> = {
@@ -41,10 +44,14 @@ export default function Chat() {
   const [active, setActive] = useState<Active | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [retry, setRetry] = useState<Retry | null>(null);
+  const [retryReady, setRetryReady] = useState(false);
+  const retryRequest = useRef<{ turn: string; id: string } | null>(null);
   const [available, setAvailable] = useState(false);
   const [turnStatus, setTurnStatus] = useState("");
   const [connection, setConnection] = useState("Connecting");
   const [connectionEpoch, setConnectionEpoch] = useState(0);
+  const [diagnosticScope, setDiagnosticScope] = useState(0);
   const [toolsEnabled, setToolsEnabled] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
@@ -74,6 +81,8 @@ export default function Chat() {
       setConfirmation(snapshot.confirmation ?? null);
       setReceipts(snapshot.receipts ?? []);
       setVoiceMetrics(snapshot.voice_metrics ?? {});
+      setRetryReady(false);
+      setRetry(snapshot.retry ?? null);
       const activity = snapshot.activity ? activityLabel(snapshot.activity.type, snapshot.activity.tool) : "";
       setVoiceActivity(snapshot.active?.modality === "voice" ? activity : "");
       setToolStatus(snapshot.activity?.type.startsWith("tool_") ? activity : "");
@@ -102,6 +111,7 @@ export default function Chat() {
         setHistory((current) => [...current, message].slice(-60));
       } else if (type === "started") {
         setActive({ id, modality, draft: "" });
+        setRetry(null);
         setToolStatus("");
         setVoiceActivity("");
         setTurnStatus(modality === "chat" ? "Preparing a reply" : "");
@@ -131,8 +141,18 @@ export default function Chat() {
         if (stage in voiceMetricLabels) setVoiceMetrics((current) => ({ ...current, [stage]: elapsed_ms }));
       } else if (type === "completed" || type === "failed" || type === "cancelled") {
         setActive((current) => current?.id === id ? null : current);
-        if (modality === "chat") setTurnStatus(payload.message ?? "");
-        else setVoiceActivity("");
+        if (modality === "chat") {
+          setTurnStatus(payload.message ?? "");
+          if (type === "failed" && payload.retryable) {
+            setRetryReady(false);
+            // The backend independently verifies eligibility, cooldown and retry depth.
+            const base = Date.parse(event.timestamp ?? "");
+            setRetry({
+              turn_id: id,
+              available_at: new Date((Number.isFinite(base) ? base : Date.now()) + (payload.retry_seconds ?? 0) * 1000).toISOString(),
+            });
+          }
+        } else setVoiceActivity("");
       }
     }
     function connect() {
@@ -155,7 +175,11 @@ export default function Chat() {
         void refresh().then((snapshot) => { if (snapshot) connect(); });
       }
       source.addEventListener("reset", () => reconnect("Restoring conversation"));
-      source.addEventListener("session-ended", () => reconnect("Session expired. Reconnecting"));
+      source.addEventListener("session-ended", () => {
+        if (!current()) return;
+        setDiagnosticScope((previous) => previous + 1);
+        reconnect("Session expired. Reconnecting");
+      });
     }
     void refresh().then((snapshot) => { if (snapshot) connect(); });
     return () => { disposed = true; stream?.close(); };
@@ -164,6 +188,45 @@ export default function Chat() {
   useEffect(() => {
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
   }, [history, active?.draft]);
+
+  useEffect(() => {
+    if (!retry) return;
+    const wait = Math.max(0, Date.parse(retry.available_at) - Date.now());
+    const timer = window.setTimeout(() => setRetryReady(true), wait);
+    return () => window.clearTimeout(timer);
+  }, [retry]);
+
+  async function retryReply() {
+    if (!retry || !retryReady || sending) return;
+    const offer = retry;
+    const previous = retryRequest.current;
+    const id = previous?.turn === offer.turn_id ? previous.id : crypto.randomUUID();
+    retryRequest.current = { turn: offer.turn_id, id };
+    setSending(true);
+    try {
+      const response = await fetch("/api/turns", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, retry_of: offer.turn_id }), signal: AbortSignal.timeout(6000),
+      });
+      if (response.ok) {
+        setRetry(null);
+        retryRequest.current = null;
+        voice.current?.stop();
+      } else if (response.status === 429 && response.headers.has("Retry-After")) {
+        setRetryReady(false);
+        setRetry({ ...offer, available_at: new Date(Date.now() + Number(response.headers.get("Retry-After")) * 1000).toISOString() });
+        setTurnStatus("The reply is cooling down. Retry when it becomes available.");
+      } else {
+        const error = await response.json();
+        setRetry(null);
+        setTurnStatus(typeof error.detail === "string" ? error.detail : "Could not retry the reply.");
+      }
+    } catch {
+      setTurnStatus("The connection dropped. Retry again to recover the same attempt.");
+    } finally {
+      setSending(false);
+    }
+  }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -329,6 +392,7 @@ export default function Chat() {
             <button type="submit" disabled={!available || !text.trim() || sending}>
               {sending ? "Sending…" : "Send"}
             </button>
+            {retry && <button type="button" disabled={!retryReady || sending} onClick={() => void retryReply()}>Retry reply</button>}
             {active?.modality === "chat" && <button type="button" onClick={() => void cancel()}>Stop reply</button>}
             {!available && connection === "Connected" && <span>Live chat is disabled.</span>}
           </div>
@@ -341,6 +405,7 @@ export default function Chat() {
           <div key={name}><dt>{label}</dt><dd>{name in voiceMetrics ? `${voiceMetrics[name]} ms measured` : "Unavailable"}</dd></div>
         ))}</dl>
       </details>
+      <Observability key={diagnosticScope} />
     </main>
   );
 }

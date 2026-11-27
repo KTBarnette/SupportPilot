@@ -11,12 +11,15 @@ from .voice_provider import (
     classify_rejection,
     provider_error_code,
     response_object,
+    usage_counts,
 )
 
 CHAT_TOKENS = 384
 
 
-async def stream_answer(key: str, messages: list[dict[str, str]]) -> AsyncIterator[str]:
+async def stream_answer(
+    key: str, messages: list[dict[str, str]], *, on_usage=None
+) -> AsyncIterator[str]:
     try:
         async with (
             httpx.AsyncClient(timeout=10, trust_env=False) as client,
@@ -59,6 +62,9 @@ async def stream_answer(key: str, messages: list[dict[str, str]]) -> AsyncIterat
                 ):
                     yield event["delta"]
                 elif kind == "response.completed":
+                    completed = event.get("response")
+                    if on_usage and isinstance(completed, dict):
+                        on_usage(usage_counts(completed))
                     return
                 elif kind in {"response.incomplete", "response.failed", "error"}:
                     raise AnswerFailure(

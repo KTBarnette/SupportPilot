@@ -1,0 +1,8 @@
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:22765:8080"
+    volumes:
+      - ./apps/api/tests/m6_fixture.py:/app/m6_fixture.py:ro
+      - ./apps/api/tests/m6_evaluate.py:/app/m6_evaluate.py:ro
+    command: ["/app/.venv/bin/uvicorn", "m6_fixture:app", "--host", "0.0.0.0", "--port", "8080", "--ws-max-size", "8192", "--ws-max-queue", "8", "--ws-per-message-deflate", "false"]

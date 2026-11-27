@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+from .observability import note
 from .rag import service as rag
 from .tools import executor as tools
 
@@ -33,6 +34,15 @@ class Reply:
 
 
 async def reply(token, turn_id, messages, key):
+    await note(
+        token,
+        turn_id,
+        "prompt_profile",
+        {
+            "profile": "grounded_support_v1" if rag.mode() else "canonical_support_v1",
+            "context_messages": len(messages),
+        },
+    )
     question = messages[-1]["content"].strip() if messages else ""
     if rag.mode():
         if REMEMBER.fullmatch(question):

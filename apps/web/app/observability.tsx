@@ -1,0 +1,68 @@
+"use client";
+
+import { useState } from "react";
+
+type Step = {
+  type: string; elapsed_ms: number; duration_ms?: number; stage?: string; source?: string;
+  profile?: string; context_messages?: number; tool?: string; attempt?: number; reason?: string;
+  input_tokens?: number; output_tokens?: number; estimated_usd?: string; model?: string;
+};
+type Turn = { turn_id: string; modality: "chat" | "voice"; steps: Step[] };
+
+function label(value: string) {
+  return value.replaceAll("_", " ");
+}
+
+export default function Observability() {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    if (busy) return;
+    setBusy(true);
+    setStatus("Loading diagnostics");
+    try {
+      const response = await fetch("/api/observability", { signal: AbortSignal.timeout(5000), cache: "no-store" });
+      if (!response.ok) throw new Error("Diagnostics unavailable");
+      const value: { turns: Turn[] } = await response.json();
+      setTurns(value.turns);
+      setStatus(value.turns.length ? "" : "No recent turns");
+    } catch {
+      setTurns([]);
+      setStatus("Diagnostics unavailable. Refresh to try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details onToggle={(event) => { if (event.currentTarget.open) void load(); }}>
+      <summary>Turn diagnostics</summary>
+      <button type="button" onClick={() => void load()} disabled={busy}>Refresh diagnostics</button>
+      {status && <p aria-live="polite">{status}</p>}
+      {turns.map(({ turn_id, modality, steps }) => {
+        const usage = steps.find((step) => step.type === "provider_usage" && step.estimated_usd !== undefined);
+        return (
+          <section key={turn_id} aria-label={`Trace for ${modality} turn ${turn_id.slice(0, 8)}`}>
+            <p>{modality === "voice" ? "Voice" : "Chat"} turn · {turn_id.slice(0, 8)}</p>
+            <p>{usage
+              ? `${usage.model}: ${usage.input_tokens} input and ${usage.output_tokens} output tokens (provider reported). Estimated text generation cost $${usage.estimated_usd}.`
+              : "Provider token counts and generation cost unavailable."}</p>
+            <ol>
+              {steps.map((step, index) => (
+                <li key={index}>
+                  {step.elapsed_ms} ms · {label(step.type)}
+                  {step.profile && ` · ${label(step.profile)} · ${step.context_messages} context messages`}
+                  {step.tool && ` · ${label(step.tool)} · attempt ${step.attempt}`}
+                  {step.reason && ` · ${label(step.reason)}`}
+                  {step.duration_ms !== undefined && ` · ${label(step.stage ?? "agent")} ${step.duration_ms} ms measured (${label(step.source ?? "unavailable")})`}
+                </li>
+              ))}
+            </ol>
+          </section>
+        );
+      })}
+    </details>
+  );
+}

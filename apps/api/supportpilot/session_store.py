@@ -2,6 +2,8 @@ import os
 import secrets
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import timedelta
+from math import ceil
 from uuid import UUID
 
 import psycopg
@@ -29,6 +31,11 @@ class SessionUnavailable(Exception):
 
 class BudgetExhausted(Exception):
     pass
+
+
+class RetryUnavailable(Exception):
+    def __init__(self, wait_seconds=0):
+        self.wait_seconds = wait_seconds
 
 
 @asynccontextmanager
@@ -149,14 +156,35 @@ async def message(db, token, turn, role, text, citations=()):
     await event(db, token, turn, "message", data)
 
 
-async def terminal(db, token, turn, status, detail=""):
+async def terminal(db, token, turn, status, detail="", failure=None):
     await db.execute(
         """
         UPDATE support_turns SET status=%s, draft='' WHERE session_id=%s AND id=%s
     """,
         (status, token, turn["id"]),
     )
-    await event(db, token, turn, status, {"message": detail})
+    payload = {"message": detail}
+    if failure:
+        payload.update(failure)
+    await event(db, token, turn, status, payload)
+
+
+async def retry_hint(db, token):
+    latest = await one(
+        db,
+        """SELECT f.turn_id, f.created_at, f.payload, now() AS checked_at
+            FROM (
+                SELECT turn_id, modality, payload FROM support_events
+                WHERE session_id=%s AND type='started' ORDER BY sequence DESC LIMIT 1
+            ) start JOIN support_events f USING (turn_id)
+            WHERE start.modality='chat' AND NOT (start.payload ? 'retry_of') AND f.session_id=%s
+            AND f.type='failed' AND f.payload @> '{"retryable":true}'::jsonb""",
+        (token, token),
+    )
+    if not latest:
+        return None
+    ready = latest["created_at"] + timedelta(seconds=latest["payload"]["retry_seconds"])
+    return latest["turn_id"], ready, latest["checked_at"]
 
 
 class PostgresSessions:
@@ -185,6 +213,7 @@ class PostgresSessions:
         seq = await one(
             db, "SELECT sequence FROM support_sessions WHERE id=%s", (token,)
         )
+        retry = await retry_hint(db, token)
         activity = None
         if turn:
             activity = await one(
@@ -211,6 +240,7 @@ class PostgresSessions:
             "history": await history(db, token),
             "cursor": seq["sequence"],
             "activity": activity,
+            "retry": {"turn_id": str(retry[0]), "available_at": retry[1].isoformat()} if retry else None,
             "voice_metrics": {row["payload"]["stage"]: row["payload"]["elapsed_ms"] for row in voice_metrics},
             "active": {
                 "id": str(turn["id"]),
@@ -227,7 +257,7 @@ class PostgresSessions:
                 return None
             return await self._snapshot(db, token)
 
-    async def begin(self, token, turn_id, modality, text=None, *, reserve_chat=True):
+    async def begin(self, token, turn_id, modality, text=None, *, reserve_chat=True, retry_of=None):
         async with connect() as db:
             if not await lock_session(db, token):
                 return Start(False)
@@ -241,6 +271,13 @@ class PostgresSessions:
             )
             if duplicate:
                 return Start(True, duplicate=True)
+            if retry_of:
+                hint = await retry_hint(db, token)
+                if not hint or hint[0] != retry_of or modality != "chat" or text is not None:
+                    raise RetryUnavailable
+                wait = (hint[1] - hint[2]).total_seconds()
+                if wait > 0:
+                    raise RetryUnavailable(ceil(wait))
             if modality == "chat" and reserve_chat:
                 reserved = await one(
                     db,
@@ -265,7 +302,7 @@ class PostgresSessions:
                 (token, turn_id, modality, 75 if modality == "voice" else 20),
             )
             turn = {"id": turn_id, "modality": modality}
-            await event(db, token, turn, "started", {})
+            await event(db, token, turn, "started", {"retry_of": str(retry_of)} if retry_of else {})
             if text:
                 await message(db, token, turn, "user", text)
             return Start(True, old["id"] if old else None)
@@ -342,7 +379,7 @@ class PostgresSessions:
                     "source": "browser_audio_clock" if stage == "render_stop" else "server_monotonic",
                 })
 
-    async def finish(self, token, turn_id, status, text="", *, policy=None, upgrade=None):
+    async def finish(self, token, turn_id, status, text="", *, policy=None, upgrade=None, failure=None):
         from .rag.retrieval import verify_publication
         from .tools.store import write_quote
 
@@ -385,7 +422,14 @@ class PostgresSessions:
                                   "Review the simulated upgrade quote in the confirmation panel." if upgrade else text,
                                   () if upgrade else citations)
                 text = ""
-            await terminal(db, token, turn, status, text)
+            if failure and failure["retryable"]:
+                retry_attempt = await one(
+                    db, """SELECT 1 FROM support_events WHERE session_id=%s AND turn_id=%s
+                           AND type='started' AND payload ? 'retry_of'""", (token, turn_id),
+                )
+                if retry_attempt or turn["modality"] != "chat":
+                    failure = {**failure, "retryable": False}
+            await terminal(db, token, turn, status, text, failure)
             return True
 
     async def journal(self, token, cursor):

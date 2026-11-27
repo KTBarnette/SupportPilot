@@ -6,7 +6,7 @@ import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import httpx
 from websockets.asyncio.client import ClientConnection, connect
@@ -116,6 +116,7 @@ def classify_rejection(response: httpx.Response, code: str | None) -> AnswerFail
 class VoiceAnswer:
     text: str
     shortened: bool = False
+    usage: dict = field(default_factory=dict, compare=False)
 
 
 def output_text(body: dict) -> str:
@@ -268,7 +269,7 @@ class OpenAIVoice:
                 raise classify_rejection(response, code)
             answer = read_answer(body)
             outcome = "shortened_output_limit" if answer.shortened else "completed"
-            return answer
+            return replace(answer, usage=usage)
         except asyncio.CancelledError:
             outcome = "cancelled"
             raise

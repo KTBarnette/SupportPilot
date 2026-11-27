@@ -24,6 +24,7 @@ from .conversation import (
     start_worker,
     voice_enabled,
 )
+from .observability import note, recovery, usage_fields
 from .tools import executor as tools
 from .voice_playback import PlaybackError, spoken_excerpt, synthesize
 from .voice_provider import (
@@ -221,6 +222,9 @@ class VoiceConnection:
                     if response
                     else await self.provider.answer(messages)
                 )
+            usage = usage_fields(answer.usage)
+            if usage:
+                await note(self.token, turn_id, "provider_usage", usage)
             await self.metric(turn_id, "agent", processing_started)
         except TimeoutError:
             if await state.store.finish(
@@ -242,14 +246,11 @@ class VoiceConnection:
             raise
         except AnswerFailure as exc:
             if generation == self.generation:
-                message = str(exc)
-                if exc.retry_after:
-                    message += (
-                        f" Wait at least {exc.retry_after} seconds before trying again."
-                    )
-                elif exc.reason in {"rate_limit", "upstream"}:
-                    message += " Wait briefly before trying again."
-                await state.store.finish(self.token, turn_id, "failed", message)
+                message, failure = recovery(exc)
+                if not await state.store.finish(
+                    self.token, turn_id, "failed", message, failure=failure
+                ):
+                    return
                 await self.emit(
                     "turn_error",
                     generation=generation,

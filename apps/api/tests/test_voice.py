@@ -60,6 +60,9 @@ class FakeSessions:
     async def playback_current(self, token, turn_id, *, guard=False):
         yield self.latest.get(token) == turn_id
 
+    async def progress(self, token, turn_id, kind, payload):
+        return self.turns.get(token) == turn_id
+
     async def voice_metric(self, token, turn_id, stage, elapsed_ms):
         pass
 
@@ -70,7 +73,7 @@ class FakeSessions:
             self.histories[token].append({"role": "user", "content": text})
         return self.histories[token][-6:]
 
-    async def finish(self, token, turn_id, status, text):
+    async def finish(self, token, turn_id, status, text, **kwargs):
         if self.turns.get(token) != turn_id:
             return False
         del self.turns[token]

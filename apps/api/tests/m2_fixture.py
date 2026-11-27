@@ -17,7 +17,7 @@ conversation.LOCAL_HOSTS.add(
 )
 
 
-async def chat_reply(_key, messages):
+async def chat_reply(_key, messages, *, on_usage=None):
     first = "This is a streamed synthetic reply. "
     if "voice reference" in messages[-1]["content"].lower():
         found = any("cobalt" in message["content"].lower() for message in messages)
