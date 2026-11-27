@@ -185,6 +185,13 @@ class PostgresSessions:
         seq = await one(
             db, "SELECT sequence FROM support_sessions WHERE id=%s", (token,)
         )
+        voice_metrics = await rows(
+            db,
+            """SELECT DISTINCT ON (payload->>'stage') payload
+                FROM support_events WHERE session_id=%s AND type='voice_metric'
+                ORDER BY payload->>'stage', sequence DESC""",
+            (token,),
+        )
         from .tools import executor as tools
         from .tools import store as upgrades
 
@@ -192,6 +199,7 @@ class PostgresSessions:
             **(await upgrades.snapshot(db, token) if tools.enabled() else {}),
             "history": await history(db, token),
             "cursor": seq["sequence"],
+            "voice_metrics": {row["payload"]["stage"]: row["payload"]["elapsed_ms"] for row in voice_metrics},
             "active": {
                 "id": str(turn["id"]),
                 "modality": turn["modality"],
@@ -307,6 +315,20 @@ class PostgresSessions:
                 await event(db, token, turn, kind, payload)
                 return True
         return False
+
+    async def voice_metric(self, token, turn_id, stage, elapsed_ms):
+        async with connect() as db:
+            if not await lock_session(db, token):
+                return
+            turn = await one(
+                db, "SELECT id,modality,status FROM support_turns WHERE session_id=%s AND id=%s AND modality='voice'",
+                (token, turn_id),
+            )
+            if turn and (turn["status"] != "cancelled" or stage == "render_stop"):
+                await event(db, token, turn, "voice_metric", {
+                    "stage": stage, "elapsed_ms": elapsed_ms, "kind": "measured",
+                    "source": "browser_audio_clock" if stage == "render_stop" else "server_monotonic",
+                })
 
     async def finish(self, token, turn_id, status, text="", *, policy=None, upgrade=None):
         from .rag.retrieval import verify_publication

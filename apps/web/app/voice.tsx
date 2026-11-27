@@ -41,7 +41,9 @@ function release(capture: Capture) {
 
 export type VoiceHandle = { stop: () => void };
 
-export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice_enabled?: boolean } | null>; ref: Ref<VoiceHandle> }) {
+export default function Voice({ refresh, ref, activity }: {
+  refresh: () => Promise<{ voice_enabled?: boolean } | null>; ref: Ref<VoiceHandle>; activity?: string;
+}) {
   const active = useRef<Capture | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [status, setStatus] = useState("Voice off");
@@ -50,6 +52,7 @@ export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice
   const [wave, setWave] = useState<number[]>(Array(24).fill(0));
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [microphone, setMicrophone] = useState("");
+  const [interruption, setInterruption] = useState("");
 
   function stop(message = "Voice off", capture = active.current) {
     if (!capture || active.current !== capture) return;
@@ -78,6 +81,7 @@ export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice
     active.current = capture;
     setEnabled(true);
     setStatus("Connecting");
+    setInterruption("");
     setDiagnostics([]);
     setAnswerNote("");
     setMicrophone("");
@@ -227,6 +231,7 @@ export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice
           }
           trace(`Turn ${generation}: playback superseded by another turn`);
           setStatus("Playback stopped for a newer turn. Listening.");
+          setInterruption("Playback interrupted by a newer turn.");
         } else if (event.type === "playback" && generation > Math.max(acceptedPlayback, retiredPlayback)) {
           acceptedPlayback = event.generation;
           void play(event.generation, event.wav);
@@ -249,6 +254,9 @@ export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice
           if (cancelRequested?.generation === data.generation) {
             const elapsed = Math.round((data.contextTime - cancelRequested.contextTime) * 1000);
             trace(`Turn ${data.generation}: render silence confirmed ${elapsed} ms after the detected audio frame`);
+            if (elapsed >= 0 && elapsed <= 5000) {
+              socket.send(JSON.stringify({ type: "render_stop", generation: data.generation, elapsed_ms: elapsed }));
+            }
             cancelRequested = undefined;
           }
           return;
@@ -288,6 +296,7 @@ export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice
             cancelRequested = { generation: playing, contextTime: data.contextTime };
             node.port.postMessage({ type: "stop", generation: playing });
             trace(`Turn ${playing}: playback stop requested`);
+            setInterruption("Interrupted by speech.");
             playing = 0;
           }
           generation++;
@@ -330,18 +339,21 @@ export default function Voice({ refresh, ref }: { refresh: () => Promise<{ voice
   }
 
   return (
-    <section aria-label="Voice feasibility test">
-      <p>Use fictional details only. Audio is sent for live transcription.</p>
+    <section aria-label="Voice support">
+      <p>Use fictional details only. Voice may send audio for transcription. Replies use a synthesized voice.</p>
       <button type="button" onClick={() => enabled ? stop() : void start()}>
         {enabled ? "Stop voice" : "Start voice"}
       </button>
       <p role="status">{status}</p>
+      {activity && enabled && <p aria-live="polite">{activity}</p>}
+      {interruption && enabled && <p aria-live="polite">{interruption}</p>}
       {answerNote && <p aria-live="polite">{answerNote}</p>}
       <div className="waveform" role="img" aria-label="Microphone waveform">
         {wave.map((value, index) => <span key={index} style={{ height: `${4 + 36 * value}px` }} />)}
       </div>
       <details>
         <summary>Voice diagnostics</summary>
+        <p>Playback uses a synthesized voice.</p>
         <p>Requested microphone settings: {JSON.stringify(MIC_CONSTRAINTS)}</p>
         <p>Negotiated microphone settings: {microphone || "unavailable"}</p>
         <p>Render events measure the browser audio graph. Audible output and stop timing require physical observation.</p>

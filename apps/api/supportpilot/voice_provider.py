@@ -42,11 +42,11 @@ RATE_HEADERS = (
     "x-ratelimit-limit-project-tokens",
     "x-ratelimit-remaining-project-tokens",
 )
-INSTRUCTIONS = (
-    "You are SupportPilot in a fictional support voice test. Answer in one sentence "
-    "of at most 18 words, without headings or lists, even if asked for more detail. "
-    "Use recent context for harmless memory checks. Do not claim to know account details "
-    "or policy, perform actions, or ask for personal data."
+SUPPORT_INSTRUCTIONS = (
+    "You are SupportPilot, a customer support assistant for a fictional product. "
+    "Answer directly and use recent context when relevant. Keep replies concise and "
+    "clear. Say when you lack information. Do not claim access to private account "
+    "details or unprovided policies, perform actions, or request personal data."
 )
 
 
@@ -248,7 +248,7 @@ class OpenAIVoice:
                         headers=self.headers,
                         json={
                             "model": ANSWER_MODEL,
-                            "instructions": INSTRUCTIONS,
+                            "instructions": SUPPORT_INSTRUCTIONS,
                             "input": messages,
                             "max_output_tokens": ANSWER_TOKENS,
                             "reasoning": {"effort": "minimal"},

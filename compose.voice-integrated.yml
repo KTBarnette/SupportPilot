@@ -1,0 +1,6 @@
+# Opt-in companion to compose.voice.yml for the separately authorized physical gate.
+services:
+  app:
+    environment:
+      SUPPORTPILOT_RAG_MODE: offline
+      SUPPORTPILOT_TOOLS: offline

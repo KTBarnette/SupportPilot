@@ -15,6 +15,7 @@ from fastapi import (
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import WebSocketException
 
+from . import agent
 from . import session_store as state
 from .conversation import (
     COOKIE,
@@ -23,9 +24,8 @@ from .conversation import (
     start_worker,
     voice_enabled,
 )
-from .rag import service as rag
 from .tools import executor as tools
-from .voice_playback import PlaybackError, synthesize
+from .voice_playback import PlaybackError, spoken_excerpt, synthesize
 from .voice_provider import (
     SAMPLE_RATE,
     AnswerFailure,
@@ -56,6 +56,10 @@ class VoiceProtocolError(Exception):
 
 
 voice_slot = asyncio.Lock()
+
+
+def make_provider():
+    return OpenAIVoice(os.environ["OPENAI_API_KEY"])
 
 
 async def reserve_voice() -> bool:
@@ -94,6 +98,9 @@ class VoiceConnection:
         self.early_final = None
         self.answer_task = None
         self.playback_watch = None
+        self.transcription_started = None
+        self.turns = {}
+        self.reported_stops = set()
 
     async def emit(self, kind: str, **payload) -> None:
         await self.browser.send_json({"type": kind, **payload})
@@ -127,16 +134,16 @@ class VoiceConnection:
                     self.playback_watch.cancel()
                     await asyncio.gather(self.playback_watch, return_exceptions=True)
                     self.playback_watch = None
-                if self.answer_task:
-                    self.answer_task.cancel()
-                    await asyncio.gather(self.answer_task, return_exceptions=True)
-                    self.answer_task = None
                 turn_id = uuid4()
                 started = await state.store.begin(self.token, turn_id, "voice")
                 if not started.accepted:
                     raise VoiceLimit("Your session expired. Reconnect to continue.")
                 interrupt_worker(self.token, started.superseded)
+                if self.answer_task:
+                    self.answer_task.cancel()
+                    self.answer_task = None
                 self.turn_id = turn_id
+                self.turns[self.generation] = turn_id
                 self.phase = "recording"
                 self.turn_bytes = 0
                 self.item_id = None
@@ -145,9 +152,48 @@ class VoiceConnection:
                 if self.turn_bytes < MIN_TURN_BYTES:
                     raise VoiceProtocolError
                 self.phase = "committing"
+                self.transcription_started = asyncio.get_running_loop().time()
                 await send(self.upstream, "input_audio_buffer.commit")
+            elif await self.browser_metric(message.get("text")):
+                continue
             else:
                 raise VoiceProtocolError
+
+    async def browser_metric(self, raw):
+        if not raw or not raw.startswith("{"):
+            return False
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return False
+        if not isinstance(value, dict) or set(value) != {
+            "type",
+            "generation",
+            "elapsed_ms",
+        }:
+            return False
+        generation, elapsed = value["generation"], value["elapsed_ms"]
+        if (
+            value["type"] != "render_stop"
+            or type(generation) is not int
+            or generation not in self.turns
+            or type(elapsed) is not int
+            or not 0 <= elapsed <= 5000
+        ):
+            return False
+        if generation not in self.reported_stops:
+            self.reported_stops.add(generation)
+            with suppress(psycopg.Error):
+                await state.store.voice_metric(
+                    self.token, self.turns[generation], "render_stop", elapsed
+                )
+        return True
+
+    async def metric(self, turn_id, stage, start):
+        if start is not None:
+            elapsed = round((asyncio.get_running_loop().time() - start) * 1000)
+            with suppress(psycopg.Error):
+                await state.store.voice_metric(self.token, turn_id, stage, elapsed)
 
     async def watch_playback(self, generation, turn_id):
         while generation == self.generation:
@@ -162,20 +208,31 @@ class VoiceConnection:
     ) -> None:
         await self.emit("answer_request", generation=generation)
         logger.info("voice_turn generation=%d stage=answer_attempted", generation)
+        processing_started = asyncio.get_running_loop().time()
         try:
-            tool = await tools.reply(self.token, turn_id, messages)
-            policy = None
-            if tool is not None:
-                if tool.cancelled:
-                    return
-                answer = VoiceAnswer(tool.text)
-            else:
-                policy = await rag.policy_reply(
+            async with asyncio.timeout(16):
+                response = await agent.reply(
                     self.token, turn_id, messages, os.getenv("OPENAI_API_KEY")
                 )
-                if policy and policy.route == "cancelled":
+                if response and response.cancelled:
                     return
-                answer = VoiceAnswer(policy.text) if policy else await self.provider.answer(messages)
+                answer = (
+                    VoiceAnswer(response.text)
+                    if response
+                    else await self.provider.answer(messages)
+                )
+            await self.metric(turn_id, "agent", processing_started)
+        except TimeoutError:
+            if await state.store.finish(
+                self.token, turn_id, "failed", "The reply timed out. Ask again."
+            ):
+                await self.emit(
+                    "turn_error",
+                    generation=generation,
+                    message="The reply timed out. Ask again.",
+                    reason="timeout",
+                )
+            return
         except asyncio.CancelledError:
             logger.info(
                 "voice_turn generation=%d stage=answer_cancelled cause=%s",
@@ -200,23 +257,28 @@ class VoiceConnection:
                     reason=exc.reason,
                 )
             return
-        if generation == self.generation and await state.store.finish(
-            self.token,
-            turn_id,
-            "completed",
-            answer.text,
-            **({"policy": policy} if policy else {}),
-            **({"upgrade": tool.proposal} if tool and tool.proposal else {}),
-        ):
+        if generation != self.generation:
+            return
+        published = await (
+            response.publish(state.store, self.token, turn_id)
+            if response
+            else state.store.finish(self.token, turn_id, "completed", answer.text)
+        )
+        if published:
             await self.emit(
                 "answer",
                 generation=generation,
                 text=answer.text,
                 **({"shortened": True} if answer.shortened else {}),
             )
-            self.playback_watch = asyncio.create_task(self.watch_playback(generation, turn_id))
+            self.playback_watch = asyncio.create_task(
+                self.watch_playback(generation, turn_id)
+            )
+            synthesis_started = asyncio.get_running_loop().time()
             try:
-                wav = await synthesize(answer.text)
+                spoken = spoken_excerpt(answer.text)
+                wav = await synthesize(spoken)
+                await self.metric(turn_id, "synthesis", synthesis_started)
             except asyncio.CancelledError:
                 logger.info(
                     "voice_turn generation=%d stage=playback_cancelled", generation
@@ -232,7 +294,9 @@ class VoiceConnection:
             if generation == self.generation:
                 # Serialize final delivery with canonical turn admission. The watcher
                 # also retires audio already queued when a newer turn is admitted.
-                async with state.store.playback_current(self.token, turn_id, guard=True) as current:
+                async with state.store.playback_current(
+                    self.token, turn_id, guard=True
+                ) as current:
                     if current:
                         try:
                             async with asyncio.timeout(0.5):
@@ -248,6 +312,8 @@ class VoiceConnection:
         generation = self.generation
         turn_id = self.turn_id
         self.finished_items.add(self.item_id)
+        await self.metric(turn_id, "transcription", self.transcription_started)
+        self.transcription_started = None
         text = bounded_text(tools.redact(text))
         messages = (
             await state.store.context(self.token, turn_id, text) if text else None
@@ -352,7 +418,7 @@ async def voice(browser: WebSocket) -> None:
         try:
             if not await reserve_voice():
                 raise VoiceLimit("Experiment budget exhausted.")
-            provider = OpenAIVoice(os.environ["OPENAI_API_KEY"])
+            provider = make_provider()
             async with asyncio.timeout(CONNECTION_SECONDS):
                 async with provider.transcription() as upstream:
                     await VoiceConnection(browser, upstream, provider, token).run()

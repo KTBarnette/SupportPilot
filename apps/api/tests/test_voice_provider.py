@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 
 import httpx
@@ -124,7 +125,7 @@ def test_output_limit_uses_a_complete_sentence_without_another_request(
         nonlocal requested
         requested += 1
         assert b'"max_output_tokens":96' in request.content
-        assert b"at most 18 words" in request.content
+        assert json.loads(request.content)["instructions"] == provider.SUPPORT_INSTRUCTIONS
         return httpx.Response(
             200,
             json={

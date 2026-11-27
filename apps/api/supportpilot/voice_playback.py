@@ -1,5 +1,6 @@
 import asyncio
 import io
+import re
 import wave
 from contextlib import suppress
 
@@ -8,6 +9,20 @@ MAX_WAV_BYTES = 2_000_000
 
 class PlaybackError(Exception):
     pass
+
+
+MAX_SPOKEN_CHARACTERS = 800
+SPOKEN_CONTINUATION = "The full answer is available in the conversation."
+
+
+def spoken_excerpt(text):
+    if len(text) <= MAX_SPOKEN_CHARACTERS:
+        return text
+    ceiling = MAX_SPOKEN_CHARACTERS - len(SPOKEN_CONTINUATION) - 1
+    complete = [match.end() for match in re.finditer(r"[.!?](?=\s|$)", text[:ceiling])]
+    if not complete:
+        return SPOKEN_CONTINUATION
+    return f"{text[: complete[-1]].strip()} {SPOKEN_CONTINUATION}"
 
 
 def normalize_wav(audio: bytes) -> bytes:

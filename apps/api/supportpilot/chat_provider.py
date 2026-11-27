@@ -6,6 +6,7 @@ import httpx
 
 from .voice_provider import (
     ANSWER_MODEL,
+    SUPPORT_INSTRUCTIONS,
     AnswerFailure,
     classify_rejection,
     provider_error_code,
@@ -13,12 +14,6 @@ from .voice_provider import (
 )
 
 CHAT_TOKENS = 384
-CHAT_INSTRUCTIONS = (
-    "You are SupportPilot, a friendly customer support assistant for a fictional product. "
-    "Answer the question directly and use recent conversation context when relevant. "
-    "Keep the reply concise and clear. Say when you lack information. Do not claim to "
-    "look up accounts, change subscriptions, perform actions, or know unprovided policies."
-)
 
 
 async def stream_answer(key: str, messages: list[dict[str, str]]) -> AsyncIterator[str]:
@@ -31,7 +26,7 @@ async def stream_answer(key: str, messages: list[dict[str, str]]) -> AsyncIterat
                 headers={"Authorization": f"Bearer {key}"},
                 json={
                     "model": ANSWER_MODEL,
-                    "instructions": CHAT_INSTRUCTIONS,
+                    "instructions": SUPPORT_INSTRUCTIONS,
                     "input": messages,
                     "max_output_tokens": CHAT_TOKENS,
                     "reasoning": {"effort": "minimal"},

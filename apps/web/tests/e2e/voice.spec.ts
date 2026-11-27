@@ -293,3 +293,20 @@ test("a shared-turn cancellation stops actual rendering and rejects a late dupli
   await converse();
   await expect(status).toHaveText("Speaking");
 });
+
+test("microphone denial keeps history and allows another start attempt", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => { throw new DOMException("Permission denied", "NotAllowedError"); },
+    });
+  });
+  await page.route("**/api/sessions", (route) => route.fulfill({
+    json: { history: [{ role: "user", content: "Fictional retained reference" }], voice_enabled: true },
+  }));
+  await page.goto("/");
+  const audio = page.getByRole("region", { name: "Voice support" });
+  await audio.getByRole("button", { name: "Start voice" }).click();
+  await expect(audio.getByRole("status")).toContainText("Microphone permission denied");
+  await expect(audio.getByRole("button", { name: "Start voice" })).toBeEnabled();
+  await expect(page.getByRole("list", { name: "Conversation" })).toContainText("Fictional retained reference");
+});

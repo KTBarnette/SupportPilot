@@ -60,6 +60,9 @@ class FakeSessions:
     async def playback_current(self, token, turn_id, *, guard=False):
         yield self.latest.get(token) == turn_id
 
+    async def voice_metric(self, token, turn_id, stage, elapsed_ms):
+        pass
+
     async def context(self, token, turn_id, text=None):
         if self.turns.get(token) != turn_id:
             return None

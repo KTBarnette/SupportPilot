@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, codex/m4-tool-orchestration]
+    branches: [main, codex/m4-tool-orchestration, codex/m5-integrated-voice]
   pull_request:
 
 permissions:
@@ -171,6 +171,16 @@ jobs:
       - name: Stop isolated M4 synthetic stack
         if: always()
         run: docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml down -v
+      - name: Start isolated M5 voice stack
+        run: docker compose --env-file /dev/null -p supportpilot-m5-test -f compose.yml -f compose.m5-test.yml up --build --wait --wait-timeout 90
+      - name: Verify canonical voice interruption and integrated browser flow
+        run: |
+          docker compose --env-file /dev/null -p supportpilot-m5-test -f compose.yml -f compose.m5-test.yml exec -T app /app/.venv/bin/python m5_evaluate.py
+          cd apps/web
+          SUPPORTPILOT_BASE_URL=http://127.0.0.1:21765 npm run test:e2e -- integrated-voice.spec.ts
+      - name: Stop isolated M5 voice stack
+        if: always()
+        run: docker compose --env-file /dev/null -p supportpilot-m5-test -f compose.yml -f compose.m5-test.yml down -v
       - name: Stop the local stack
         if: always()
         run: docker compose down -v

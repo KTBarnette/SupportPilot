@@ -9,19 +9,22 @@ type Active = { id: string; modality: "chat" | "voice"; draft: string };
 type Quote = { target_tier: "Enterprise"; fee_usd_cents: number; currency: "USD"; citations: Citation[] };
 type Confirmation = { confirmation_id: string; expires_at: string; snapshot: Quote };
 type Receipt = Quote & { receipt_id: string; recorded_at: string };
-type Snapshot = { history: Message[]; active: Active | null; cursor: number; chat_enabled: boolean; voice_enabled?: boolean; tools_enabled?: boolean; confirmation?: Confirmation | null; receipts?: Receipt[] };
+type Snapshot = { history: Message[]; active: Active | null; cursor: number; chat_enabled: boolean; voice_enabled?: boolean; tools_enabled?: boolean; confirmation?: Confirmation | null; receipts?: Receipt[]; voice_metrics?: Record<string, number> };
 type TurnEvent = {
   sequence: number;
   turn_id: string;
   modality: Active["modality"];
   type: "started" | "message" | "delta" | "completed" | "failed" | "cancelled"
     | "retrieval_started" | "evidence_checked" | "policy_result" | "tool_started" | "tool_retrying"
-    | "tool_result" | "tool_failed" | "confirmation_required" | "confirmation_cancelled" | "action_recorded";
-  payload: { role?: Message["role"]; content?: string; citations?: Citation[]; text?: string; message?: string; tool?: string; confirmation_id?: string; expires_at?: string; snapshot?: Quote; receipt?: Receipt };
+    | "tool_result" | "tool_failed" | "confirmation_required" | "confirmation_cancelled" | "action_recorded" | "voice_metric";
+  payload: { role?: Message["role"]; content?: string; citations?: Citation[]; text?: string; message?: string; tool?: string; confirmation_id?: string; expires_at?: string; snapshot?: Quote; receipt?: Receipt; stage?: string; elapsed_ms?: number; source?: string };
 };
 
 const toolLabels: Record<string, string> = {
   get_subscription: "Subscription", get_contract: "Agreement", retrieve_policy: "Policy evidence", prepare_upgrade: "Upgrade quote",
+};
+const voiceMetricLabels: Record<string, string> = {
+  transcription: "Commit to final transcript", agent: "Agent response", synthesis: "Local synthesis", render_stop: "Speech onset to render stop",
 };
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
@@ -38,6 +41,8 @@ export default function Chat() {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [toolStatus, setToolStatus] = useState("");
+  const [voiceActivity, setVoiceActivity] = useState("");
+  const [voiceMetrics, setVoiceMetrics] = useState<Record<string, number>>({});
   const [actionStatus, setActionStatus] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
   const cursor = useRef(0);
@@ -60,6 +65,7 @@ export default function Chat() {
       setToolsEnabled(snapshot.tools_enabled === true);
       setConfirmation(snapshot.confirmation ?? null);
       setReceipts(snapshot.receipts ?? []);
+      setVoiceMetrics(snapshot.voice_metrics ?? {});
       return snapshot;
     };
     const task = load().catch(() => {
@@ -86,6 +92,7 @@ export default function Chat() {
       } else if (type === "started") {
         setActive({ id, modality, draft: "" });
         setToolStatus("");
+        setVoiceActivity("");
         setTurnStatus(modality === "chat" ? "Preparing a reply" : "");
       } else if (type === "delta") {
         setActive((current) => current?.id === id
@@ -93,11 +100,14 @@ export default function Chat() {
           : current);
         setTurnStatus("Receiving reply");
       } else if (type === "retrieval_started" || type === "evidence_checked") {
-        if (modality === "chat") setTurnStatus(type === "retrieval_started" ? "Finding applicable policy" : "Checking policy evidence");
+        const status = type === "retrieval_started" ? "Finding applicable policy" : "Checking policy evidence";
+        if (modality === "chat") setTurnStatus(status);
+        else setVoiceActivity(status);
       } else if (type === "tool_started" || type === "tool_retrying" || type === "tool_result" || type === "tool_failed") {
         const label = toolLabels[payload.tool ?? ""] ?? "Support tool";
         const phase = { tool_started: "running", tool_retrying: "retrying", tool_result: "complete", tool_failed: "unavailable" };
         setToolStatus(`${label} ${phase[type]}`);
+        if (modality === "voice") setVoiceActivity(`${label} ${phase[type]}`);
       } else if (type === "confirmation_required" && payload.confirmation_id && payload.expires_at && payload.snapshot) {
         setConfirmation({ confirmation_id: payload.confirmation_id, expires_at: payload.expires_at, snapshot: payload.snapshot });
       } else if (type === "confirmation_cancelled") {
@@ -106,9 +116,13 @@ export default function Chat() {
         const receipt = payload.receipt;
         setReceipts((current) => current.some((entry) => entry.receipt_id === receipt.receipt_id) ? current : [...current, receipt]);
         void refresh();
+      } else if (type === "voice_metric" && payload.stage && typeof payload.elapsed_ms === "number") {
+        const { stage, elapsed_ms } = payload;
+        if (stage in voiceMetricLabels) setVoiceMetrics((current) => ({ ...current, [stage]: elapsed_ms }));
       } else if (type === "completed" || type === "failed" || type === "cancelled") {
         setActive((current) => current?.id === id ? null : current);
         if (modality === "chat") setTurnStatus(payload.message ?? "");
+        else setVoiceActivity("");
       }
     }
     function connect() {
@@ -310,7 +324,13 @@ export default function Chat() {
           </div>
         </form>
       </section>
-      <Voice ref={voice} refresh={refresh} />
+      <Voice ref={voice} refresh={refresh} activity={voiceActivity} />
+      <details>
+        <summary>Latest voice timing</summary>
+        <dl>{Object.entries(voiceMetricLabels).map(([name, label]) => (
+          <div key={name}><dt>{label}</dt><dd>{name in voiceMetrics ? `${voiceMetrics[name]} ms measured` : "Unavailable"}</dd></div>
+        ))}</dl>
+      </details>
     </main>
   );
 }

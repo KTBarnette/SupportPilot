@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from . import agent
 from . import session_store as state
 from .chat_provider import stream_answer
 from .rag import service as rag
@@ -102,17 +103,10 @@ async def run_chat(token, turn_id, key):
             messages = await state.store.context(token, turn_id)
             if messages is None:
                 return
-            tool = await tools.reply(token, turn_id, messages)
-            if tool is not None:
-                if not tool.cancelled:
-                    await state.store.finish(token, turn_id, "completed", tool.text, upgrade=tool.proposal)
-                return
-            policy = await rag.policy_reply(token, turn_id, messages, key)
-            if policy is not None:
-                if policy.route != "cancelled":
-                    await state.store.finish(
-                        token, turn_id, "completed", policy.text, policy=policy
-                    )
+            response = await agent.reply(token, turn_id, messages, key)
+            if response is not None:
+                if not response.cancelled:
+                    await response.publish(state.store, token, turn_id)
                 return
             full = ""
             async with aclosing(stream_answer(key, messages)) as stream:
