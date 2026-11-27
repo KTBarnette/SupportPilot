@@ -185,6 +185,17 @@ class PostgresSessions:
         seq = await one(
             db, "SELECT sequence FROM support_sessions WHERE id=%s", (token,)
         )
+        activity = None
+        if turn:
+            activity = await one(
+                db,
+                """SELECT type,payload->>'tool' AS tool FROM support_events
+                    WHERE session_id=%s AND turn_id=%s AND type IN (
+                        'retrieval_started', 'evidence_checked', 'tool_started', 'tool_retrying',
+                        'tool_result', 'tool_failed'
+                    ) ORDER BY sequence DESC LIMIT 1""",
+                (token, turn["id"]),
+            )
         voice_metrics = await rows(
             db,
             """SELECT DISTINCT ON (payload->>'stage') payload
@@ -199,6 +210,7 @@ class PostgresSessions:
             **(await upgrades.snapshot(db, token) if tools.enabled() else {}),
             "history": await history(db, token),
             "cursor": seq["sequence"],
+            "activity": activity,
             "voice_metrics": {row["payload"]["stage"]: row["payload"]["elapsed_ms"] for row in voice_metrics},
             "active": {
                 "id": str(turn["id"]),

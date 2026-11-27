@@ -88,7 +88,7 @@ read_subscription = executor.Execution.read_subscription
 
 
 async def visibly_running(self, expected):
-    await asyncio.sleep(0.40)
+    await asyncio.sleep(1.20)
     return await read_subscription(self, expected)
 
 

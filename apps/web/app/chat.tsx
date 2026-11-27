@@ -9,7 +9,7 @@ type Active = { id: string; modality: "chat" | "voice"; draft: string };
 type Quote = { target_tier: "Enterprise"; fee_usd_cents: number; currency: "USD"; citations: Citation[] };
 type Confirmation = { confirmation_id: string; expires_at: string; snapshot: Quote };
 type Receipt = Quote & { receipt_id: string; recorded_at: string };
-type Snapshot = { history: Message[]; active: Active | null; cursor: number; chat_enabled: boolean; voice_enabled?: boolean; tools_enabled?: boolean; confirmation?: Confirmation | null; receipts?: Receipt[]; voice_metrics?: Record<string, number> };
+type Snapshot = { history: Message[]; active: Active | null; cursor: number; chat_enabled: boolean; voice_enabled?: boolean; tools_enabled?: boolean; confirmation?: Confirmation | null; receipts?: Receipt[]; voice_metrics?: Record<string, number>; activity?: { type: string; tool: string | null } | null };
 type TurnEvent = {
   sequence: number;
   turn_id: string;
@@ -23,6 +23,14 @@ type TurnEvent = {
 const toolLabels: Record<string, string> = {
   get_subscription: "Subscription", get_contract: "Agreement", retrieve_policy: "Policy evidence", prepare_upgrade: "Upgrade quote",
 };
+const progressLabels: Record<string, string> = {
+  tool_started: "running", tool_retrying: "retrying", tool_result: "complete", tool_failed: "unavailable",
+};
+function activityLabel(type: string, tool?: string | null) {
+  if (type === "retrieval_started") return "Finding applicable policy";
+  if (type === "evidence_checked") return "Checking policy evidence";
+  return `${toolLabels[tool ?? ""] ?? "Support tool"} ${progressLabels[type] ?? ""}`.trim();
+}
 const voiceMetricLabels: Record<string, string> = {
   transcription: "Commit to final transcript", agent: "Agent response", synthesis: "Local synthesis", render_stop: "Speech onset to render stop",
 };
@@ -66,6 +74,9 @@ export default function Chat() {
       setConfirmation(snapshot.confirmation ?? null);
       setReceipts(snapshot.receipts ?? []);
       setVoiceMetrics(snapshot.voice_metrics ?? {});
+      const activity = snapshot.activity ? activityLabel(snapshot.activity.type, snapshot.activity.tool) : "";
+      setVoiceActivity(snapshot.active?.modality === "voice" ? activity : "");
+      setToolStatus(snapshot.activity?.type.startsWith("tool_") ? activity : "");
       return snapshot;
     };
     const task = load().catch(() => {
@@ -100,14 +111,13 @@ export default function Chat() {
           : current);
         setTurnStatus("Receiving reply");
       } else if (type === "retrieval_started" || type === "evidence_checked") {
-        const status = type === "retrieval_started" ? "Finding applicable policy" : "Checking policy evidence";
+        const status = activityLabel(type);
         if (modality === "chat") setTurnStatus(status);
         else setVoiceActivity(status);
       } else if (type === "tool_started" || type === "tool_retrying" || type === "tool_result" || type === "tool_failed") {
-        const label = toolLabels[payload.tool ?? ""] ?? "Support tool";
-        const phase = { tool_started: "running", tool_retrying: "retrying", tool_result: "complete", tool_failed: "unavailable" };
-        setToolStatus(`${label} ${phase[type]}`);
-        if (modality === "voice") setVoiceActivity(`${label} ${phase[type]}`);
+        const status = activityLabel(type, payload.tool);
+        setToolStatus(status);
+        if (modality === "voice") setVoiceActivity(status);
       } else if (type === "confirmation_required" && payload.confirmation_id && payload.expires_at && payload.snapshot) {
         setConfirmation({ confirmation_id: payload.confirmation_id, expires_at: payload.expires_at, snapshot: payload.snapshot });
       } else if (type === "confirmation_cancelled") {
