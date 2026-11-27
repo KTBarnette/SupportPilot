@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import psycopg
@@ -7,13 +8,36 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import config
 from .conversation import router as conversation_router
 from .observability import router as observability_router
+from .release import migration_files, migration_status
 from .request_limits import LimitAPIRequests
 from .tools.routes import router as tools_router
 from .voice import router as voice_router
 
-app = FastAPI(title="SupportPilot", docs_url=None, redoc_url=None, openapi_url=None)
+
+@asynccontextmanager
+async def lifespan(_app):
+    if config.production():
+        config.release_config()
+    elif (
+        os.getenv("RAILWAY_ENVIRONMENT")
+        or os.getenv("SUPPORTPILOT_ENV", "local") != "local"
+    ):
+        raise config.ConfigurationError(
+            "Production configuration is required on Railway."
+        )
+    yield
+
+
+app = FastAPI(
+    title="SupportPilot",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=lifespan,
+)
 app.include_router(conversation_router)
 app.include_router(voice_router)
 app.include_router(tools_router)
@@ -32,6 +56,11 @@ async def security_headers(request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
+    if config.production():
+        response.headers["Strict-Transport-Security"] = "max-age=86400"
+        response.headers["Permissions-Policy"] = (
+            "microphone=(self), camera=(), geolocation=()"
+        )
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -67,6 +96,24 @@ def readiness(response: Response) -> dict[str, str]:
                     )
                     """
                 ).fetchone():
+                    if config.production():
+                        expected = migration_files()
+                        if len(migration_status(connection, expected)) != len(expected):
+                            response.status_code = 503
+                            return {"status": "unavailable"}
+                        mode = os.getenv("SUPPORTPILOT_RAG_MODE")
+                        if mode:
+                            from .rag.embeddings import model_name
+
+                            catalog = connection.execute(
+                                """SELECT 1 FROM support_policy_catalog c
+                                   JOIN support_policy_seeds s USING(manifest_hash)
+                                   WHERE c.singleton AND s.model=%s""",
+                                (model_name(mode),),
+                            ).fetchone()
+                            if not catalog:
+                                response.status_code = 503
+                                return {"status": "unavailable"}
                     return {"status": "ready"}
         except (psycopg.Error, ValueError):
             pass

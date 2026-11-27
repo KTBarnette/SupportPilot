@@ -1,0 +1,5 @@
+FROM pgvector/pgvector:0.8.7-pg17-trixie@sha256:89947206f52eac3a9df9b663df7e76987cbdc623be6576b3a524953d568700d7
+RUN apt-get update     && apt-get upgrade -y     && command -v setpriv     && rm -rf /var/lib/apt/lists/*
+# The upstream entrypoint uses gosu once to switch to postgres. Use the patched
+# distro privilege-drop tool here instead of the upstream Go helper binary.
+COPY --chmod=0755 scripts/postgres-drop-user.sh /usr/local/bin/gosu

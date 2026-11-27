@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 
 from supportpilot.session_store import BudgetExhausted, connect, one
 
+from ..config import budget_mills, paid_enabled
 from .embeddings import embed, model_name, vector_literal
 
 TIERS = {"Starter", "Professional", "Enterprise"}
@@ -119,6 +120,8 @@ def read_pack(root):
 
 
 async def seed(root, mode="offline", key=None):
+    if mode == "live" and not paid_enabled():
+        raise BudgetExhausted("Live policy import is disabled.")
     pack = read_pack(root)
     model = model_name(mode)
     async with connect() as db:
@@ -161,9 +164,10 @@ async def seed(root, mode="offline", key=None):
                     budget_db,
                     """
                     UPDATE m1_voice_budget SET policy_seed_reservations=policy_seed_reservations+1
-                    WHERE singleton AND reservations*30+chat_reservations+policy_seed_reservations < 900
+                    WHERE singleton AND reservations*30+chat_reservations+policy_seed_reservations < %s
                     RETURNING policy_seed_reservations
                 """,
+                    (budget_mills(),),
                 )
                 if not reservation:
                     raise BudgetExhausted("Policy seeding budget exhausted.")

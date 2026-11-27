@@ -10,6 +10,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .config import budget_mills
 from .voice_provider import bounded_text
 
 SESSION_SECONDS = 1800
@@ -26,6 +27,10 @@ class Start:
 
 
 class SessionUnavailable(Exception):
+    pass
+
+
+class SessionAdmissionRequired(Exception):
     pass
 
 
@@ -188,9 +193,11 @@ async def retry_hint(db, token):
 
 
 class PostgresSessions:
-    async def ensure(self, token):
+    async def ensure(self, token, *, allow_create=True):
         async with connect() as db:
             if not await lock_session(db, token):
+                if not allow_create:
+                    raise SessionAdmissionRequired
                 # Serialize admission and cleanup across independently connected clients.
                 await db.execute("SELECT pg_advisory_xact_lock(876502)")
                 await db.execute(
@@ -240,8 +247,13 @@ class PostgresSessions:
             "history": await history(db, token),
             "cursor": seq["sequence"],
             "activity": activity,
-            "retry": {"turn_id": str(retry[0]), "available_at": retry[1].isoformat()} if retry else None,
-            "voice_metrics": {row["payload"]["stage"]: row["payload"]["elapsed_ms"] for row in voice_metrics},
+            "retry": {"turn_id": str(retry[0]), "available_at": retry[1].isoformat()}
+            if retry
+            else None,
+            "voice_metrics": {
+                row["payload"]["stage"]: row["payload"]["elapsed_ms"]
+                for row in voice_metrics
+            },
             "active": {
                 "id": str(turn["id"]),
                 "modality": turn["modality"],
@@ -257,7 +269,9 @@ class PostgresSessions:
                 return None
             return await self._snapshot(db, token)
 
-    async def begin(self, token, turn_id, modality, text=None, *, reserve_chat=True, retry_of=None):
+    async def begin(
+        self, token, turn_id, modality, text=None, *, reserve_chat=True, retry_of=None
+    ):
         async with connect() as db:
             if not await lock_session(db, token):
                 return Start(False)
@@ -273,7 +287,12 @@ class PostgresSessions:
                 return Start(True, duplicate=True)
             if retry_of:
                 hint = await retry_hint(db, token)
-                if not hint or hint[0] != retry_of or modality != "chat" or text is not None:
+                if (
+                    not hint
+                    or hint[0] != retry_of
+                    or modality != "chat"
+                    or text is not None
+                ):
                     raise RetryUnavailable
                 wait = (hint[1] - hint[2]).total_seconds()
                 if wait > 0:
@@ -283,9 +302,10 @@ class PostgresSessions:
                     db,
                     """
                     UPDATE m1_voice_budget SET chat_reservations=chat_reservations+1
-                    WHERE singleton AND reservations * 30 + chat_reservations + policy_seed_reservations < 900
+                    WHERE singleton AND reservations * 30 + chat_reservations + policy_seed_reservations < %s
                     RETURNING chat_reservations
                 """,
+                    (budget_mills(),),
                 )
                 if not reserved:
                     raise BudgetExhausted
@@ -302,7 +322,13 @@ class PostgresSessions:
                 (token, turn_id, modality, 75 if modality == "voice" else 20),
             )
             turn = {"id": turn_id, "modality": modality}
-            await event(db, token, turn, "started", {"retry_of": str(retry_of)} if retry_of else {})
+            await event(
+                db,
+                token,
+                turn,
+                "started",
+                {"retry_of": str(retry_of)} if retry_of else {},
+            )
             if text:
                 await message(db, token, turn, "user", text)
             return Start(True, old["id"] if old else None)
@@ -370,16 +396,37 @@ class PostgresSessions:
             if not await lock_session(db, token):
                 return
             turn = await one(
-                db, "SELECT id,modality,status FROM support_turns WHERE session_id=%s AND id=%s AND modality='voice'",
+                db,
+                "SELECT id,modality,status FROM support_turns WHERE session_id=%s AND id=%s AND modality='voice'",
                 (token, turn_id),
             )
             if turn and (turn["status"] != "cancelled" or stage == "render_stop"):
-                await event(db, token, turn, "voice_metric", {
-                    "stage": stage, "elapsed_ms": elapsed_ms, "kind": "measured",
-                    "source": "browser_audio_clock" if stage == "render_stop" else "server_monotonic",
-                })
+                await event(
+                    db,
+                    token,
+                    turn,
+                    "voice_metric",
+                    {
+                        "stage": stage,
+                        "elapsed_ms": elapsed_ms,
+                        "kind": "measured",
+                        "source": "browser_audio_clock"
+                        if stage == "render_stop"
+                        else "server_monotonic",
+                    },
+                )
 
-    async def finish(self, token, turn_id, status, text="", *, policy=None, upgrade=None, failure=None):
+    async def finish(
+        self,
+        token,
+        turn_id,
+        status,
+        text="",
+        *,
+        policy=None,
+        upgrade=None,
+        failure=None,
+    ):
         from .rag.retrieval import verify_publication
         from .tools.store import write_quote
 
@@ -391,11 +438,21 @@ class PostgresSessions:
                 citations = policy.citations if policy else ()
                 if upgrade:
                     if not await write_quote(db, token, turn, upgrade):
-                        await terminal(db, token, turn, "failed", "The upgrade evidence changed. Ask for a fresh quote.")
+                        await terminal(
+                            db,
+                            token,
+                            turn,
+                            "failed",
+                            "The upgrade evidence changed. Ask for a fresh quote.",
+                        )
                         return False
                     citations = upgrade["quote"]["citations"]
-                if policy and citations and not await verify_publication(
-                    db, token, citations, policy.account_id, policy.manifest_hash
+                if (
+                    policy
+                    and citations
+                    and not await verify_publication(
+                        db, token, citations, policy.account_id, policy.manifest_hash
+                    )
                 ):
                     await terminal(
                         db,
@@ -418,14 +475,23 @@ class PostgresSessions:
                 if text:
                     # Quotes are private session state and are replayed from the
                     # authorized snapshot, rather than the durable transcript.
-                    await message(db, token, turn, "assistant",
-                                  "Review the simulated upgrade quote in the confirmation panel." if upgrade else text,
-                                  () if upgrade else citations)
+                    await message(
+                        db,
+                        token,
+                        turn,
+                        "assistant",
+                        "Review the simulated upgrade quote in the confirmation panel."
+                        if upgrade
+                        else text,
+                        () if upgrade else citations,
+                    )
                 text = ""
             if failure and failure["retryable"]:
                 retry_attempt = await one(
-                    db, """SELECT 1 FROM support_events WHERE session_id=%s AND turn_id=%s
-                           AND type='started' AND payload ? 'retry_of'""", (token, turn_id),
+                    db,
+                    """SELECT 1 FROM support_events WHERE session_id=%s AND turn_id=%s
+                           AND type='started' AND payload ? 'retry_of'""",
+                    (token, turn_id),
                 )
                 if retry_attempt or turn["modality"] != "chat":
                     failure = {**failure, "retryable": False}
@@ -476,10 +542,15 @@ class PostgresSessions:
                 receipt_ids = {item["receipt_id"] for item in visible["receipts"]}
                 for item in pending:
                     if item["type"] == "confirmation_required" and (
-                        not active_quote or item["payload"]["confirmation_id"] != active_quote["confirmation_id"]
+                        not active_quote
+                        or item["payload"]["confirmation_id"]
+                        != active_quote["confirmation_id"]
                     ):
                         item.update(type="scope_changed", payload={})
-                    if item["type"] == "action_recorded" and item["payload"]["receipt"]["receipt_id"] not in receipt_ids:
+                    if (
+                        item["type"] == "action_recorded"
+                        and item["payload"]["receipt"]["receipt_id"] not in receipt_ids
+                    ):
                         item.update(type="scope_changed", payload={})
             return pending, False
 

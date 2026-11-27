@@ -50,6 +50,8 @@ export default function Chat() {
   const [available, setAvailable] = useState(false);
   const [turnStatus, setTurnStatus] = useState("");
   const [connection, setConnection] = useState("Connecting");
+  const [accessRequired, setAccessRequired] = useState(false);
+  const [accessError, setAccessError] = useState("");
   const [connectionEpoch, setConnectionEpoch] = useState(0);
   const [diagnosticScope, setDiagnosticScope] = useState(0);
   const [toolsEnabled, setToolsEnabled] = useState(false);
@@ -70,7 +72,22 @@ export default function Chat() {
     if (bootstrap.current) return bootstrap.current;
     const load = async () => {
       const response = await fetch("/api/sessions", { method: "POST", signal: AbortSignal.timeout(5000) });
+      if (response.status === 401) {
+        setAccessRequired(true);
+        setAvailable(false);
+        setToolsEnabled(false);
+        setHistory([]);
+        setConfirmation(null);
+        setReceipts([]);
+        setActive(null);
+        setRetry(null);
+        setVoiceMetrics({});
+        setConnection("Reviewer access required");
+        voice.current?.stop();
+        return null;
+      }
       if (!response.ok) throw new Error("Conversation unavailable. Reconnect to try again.");
+      setAccessRequired(false);
       const snapshot: Snapshot = await response.json();
       if ((snapshot.cursor ?? 0) < cursor.current) return snapshot;
       cursor.current = snapshot.cursor ?? 0;
@@ -206,6 +223,32 @@ export default function Chat() {
     const timer = window.setTimeout(() => setRetryReady(true), wait);
     return () => window.clearTimeout(timer);
   }, [retry]);
+
+  async function unlock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending) return;
+    const form = event.currentTarget;
+    const reviewer_code = new FormData(form).get("reviewer_code");
+    form.reset();
+    setAccessError("");
+    setSending(true);
+    try {
+      const response = await fetch("/api/sessions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reviewer_code }), signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) {
+        setAccessError(response.status === 401 ? "The reviewer code was not accepted." : "Access is temporarily unavailable.");
+        return;
+      }
+      cursor.current = 0;
+      setConnectionEpoch((value) => value + 1);
+    } catch {
+      setAccessError("Access is temporarily unavailable.");
+    } finally {
+      setSending(false);
+    }
+  }
 
   async function retryReply() {
     if (!retry || !retryReady || sending) return;
@@ -344,6 +387,17 @@ export default function Chat() {
         <h1>SupportPilot</h1>
         <p>Customer support</p>
       </header>
+      {accessRequired && (
+        <section aria-label="Reviewer access">
+          <form onSubmit={unlock}>
+            <label htmlFor="reviewer-code">Reviewer access code</label>
+            <input id="reviewer-code" name="reviewer_code" type="password" autoComplete="off"
+              required maxLength={128} />
+            <button type="submit" disabled={sending}>Unlock demo</button>
+          </form>
+          {accessError && <p role="alert">{accessError}</p>}
+        </section>
+      )}
       {toolsEnabled && (
         <section className="chat" aria-label="Synthetic upgrade requests">
           <form onSubmit={verifyWorkspace}>

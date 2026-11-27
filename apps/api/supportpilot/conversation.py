@@ -1,15 +1,17 @@
 import asyncio
+import hmac
 import json
 import os
+from collections import Counter
 from contextlib import aclosing
 from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import agent
+from . import agent, config
 from . import session_store as state
 from .chat_provider import stream_answer
 from .observability import note, recovery, usage_fields
@@ -19,29 +21,69 @@ from .voice_provider import AnswerFailure, bounded_text
 
 router = APIRouter()
 COOKIE = "supportpilot_session"
+REVIEWER_COOKIE = "__Host-supportpilot_session"
 LOCAL_HOSTS = {"127.0.0.1:8765", "localhost:8765"}
 WORKERS: dict[tuple[str, UUID], asyncio.Task] = {}
+
+
+STREAMS: Counter[str] = Counter()
+STREAMS_PER_SESSION = 4
+MAX_STREAMS = 48
+
+
+class ScopedEventStream(StreamingResponse):
+    def __init__(self, token, content, **kwargs):
+        super().__init__(content, **kwargs)
+        self.token = token
+
+    async def __call__(self, scope, receive, send):
+        if not config.production():
+            await super().__call__(scope, receive, send)
+            return
+        if STREAMS[self.token] >= STREAMS_PER_SESSION or STREAMS.total() >= MAX_STREAMS:
+            await JSONResponse(
+                {"detail": "Too many open event streams."},
+                status_code=429,
+                headers={"Cache-Control": "no-store", "Retry-After": "2"},
+            )(scope, receive, send)
+            return
+        STREAMS[self.token] += 1
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            STREAMS[self.token] -= 1
+            if not STREAMS[self.token]:
+                del STREAMS[self.token]
 
 
 def local_origin(headers, *, read=False):
     host = headers.get("host")
     origin = headers.get("origin")
+    if config.production():
+        allowed = config.release_config()
+        return host == allowed.host and (
+            origin == allowed.origin or (read and origin is None)
+        )
     return host in LOCAL_HOSTS and (
         origin == f"http://{host}" or (read and origin is None)
     )
 
 
 def voice_enabled():
-    return os.getenv("SUPPORTPILOT_LIVE_VOICE") == "1" and bool(
-        os.getenv("OPENAI_API_KEY")
+    return (
+        config.paid_enabled()
+        and os.getenv("SUPPORTPILOT_LIVE_VOICE") == "1"
+        and bool(os.getenv("OPENAI_API_KEY"))
     )
 
 
 def chat_enabled():
     if rag.mode() == "offline":
         return True
-    return os.getenv("SUPPORTPILOT_LIVE_CHAT") == "1" and bool(
-        os.getenv("OPENAI_API_KEY")
+    return (
+        config.paid_enabled()
+        and os.getenv("SUPPORTPILOT_LIVE_CHAT") == "1"
+        and bool(os.getenv("OPENAI_API_KEY"))
     )
 
 
@@ -58,9 +100,19 @@ def interrupt_worker(token, turn_id):
         task.cancel()
 
 
+def session_cookie():
+    return REVIEWER_COOKIE if config.production() else COOKIE
+
+
 def refresh_cookie(response, token):
     response.set_cookie(
-        COOKIE, token, max_age=state.SESSION_SECONDS, httponly=True, samesite="strict"
+        session_cookie(),
+        token,
+        max_age=state.SESSION_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=config.production(),
+        path="/",
     )
     response.headers["Cache-Control"] = "no-store"
 
@@ -70,7 +122,24 @@ async def sessions(request: Request, response: Response):
     if not local_origin(request.headers):
         raise HTTPException(403, "Origin denied.")
     try:
-        token, snapshot = await state.store.ensure(request.cookies.get(COOKIE))
+        candidate = request.cookies.get(session_cookie())
+        if config.production():
+            try:
+                body = await request.json()
+            except (ValueError, UnicodeError):
+                body = None
+            code = body.get("reviewer_code", "") if isinstance(body, dict) else ""
+            allow = isinstance(code, str) and hmac.compare_digest(
+                code.encode(errors="replace"),
+                config.release_config().reviewer_code.encode(),
+            )
+            if not candidate and not allow:
+                raise state.SessionAdmissionRequired
+            token, snapshot = await state.store.ensure(candidate, allow_create=allow)
+        else:
+            token, snapshot = await state.store.ensure(candidate)
+    except state.SessionAdmissionRequired as exc:
+        raise HTTPException(401, "Reviewer access required.") from exc
     except state.SessionUnavailable as exc:
         raise HTTPException(429, "Session capacity reached.") from exc
     except (psycopg.Error, KeyError) as exc:
@@ -87,7 +156,7 @@ async def sessions(request: Request, response: Response):
 def authenticated(request, *, read=False):
     if not local_origin(request.headers, read=read):
         raise HTTPException(403, "Origin denied.")
-    token = request.cookies.get(COOKIE)
+    token = request.cookies.get(session_cookie())
     if not token:
         raise HTTPException(401, "Start or reconnect your conversation.")
     return token
@@ -267,7 +336,8 @@ async def events(request: Request, after: int = 0):
                 heartbeat = asyncio.get_running_loop().time()
             await asyncio.sleep(0.20)
 
-    return StreamingResponse(
+    return ScopedEventStream(
+        token,
         stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},

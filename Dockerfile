@@ -18,12 +18,14 @@ FROM python:3.13.13-slim-bookworm@sha256:355bfa66770995d7e9a0da4b3473b44d0cb451f
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SUPPORTPILOT_STATIC_DIR=/app/static
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends espeak-ng=1.51+dfsg-10+deb12u2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=api-build /app/.venv /app/.venv
 COPY --from=web /build/out /app/static
 COPY apps/api/supportpilot /app/supportpilot
+COPY migrations /app/migrations
 COPY fixtures/m3 /app/fixtures/m3
 COPY fixtures/m4/accounts.json /app/fixtures/m4/accounts.json
 USER 10001
-CMD ["/app/.venv/bin/uvicorn", "supportpilot.main:app", "--host", "0.0.0.0", "--port", "8080", "--ws-max-size", "8192", "--ws-max-queue", "8", "--ws-per-message-deflate", "false"]
+CMD ["/app/.venv/bin/python", "-m", "supportpilot.release"]

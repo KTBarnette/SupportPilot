@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, codex/m4-tool-orchestration, codex/m5-integrated-voice, codex/m6-observability-resilience]
+    branches: [main, codex/m4-tool-orchestration, codex/m5-integrated-voice, codex/m6-observability-resilience, codex/m7-release-readiness]
   pull_request:
 
 permissions:
@@ -191,6 +191,18 @@ jobs:
       - name: Stop isolated M6 recovery stack
         if: always()
         run: docker compose --env-file /dev/null -p supportpilot-m6-test -f compose.yml -f compose.m6-test.yml down -v
+      - name: Start isolated release profile over HTTPS
+        run: |
+          scripts/m7-local-tls.sh
+          docker compose --env-file /dev/null -p supportpilot-m7-test -f compose.yml -f compose.m7-test.yml up --build --wait --wait-timeout 100
+      - name: Verify release access, concurrency, keyboard use and recovery
+        run: |
+          (cd apps/web && SUPPORTPILOT_BASE_URL=https://localhost:23765 npm run test:e2e -- release.spec.ts)
+          python3 scripts/m7-recover.py
+          docker compose --env-file /dev/null -p supportpilot-m7-test -f compose.yml -f compose.m7-test.yml exec -T -e SUPPORTPILOT_RESERVATION_LIMIT_MILLS=31 app /app/.venv/bin/python m7_budget.py
+      - name: Stop isolated M7 release stack
+        if: always()
+        run: docker compose --env-file /dev/null -p supportpilot-m7-test -f compose.yml -f compose.m7-test.yml down -v
       - name: Stop the local stack
         if: always()
         run: docker compose down -v

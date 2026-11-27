@@ -555,7 +555,9 @@ async def remaining(number, browser, token):
         assert len(await ledger(token)) == 1
     elif number == 29:
         _, old_workspace = await quote(
-            browser, token, question="What early termination fee applies under my verified contract?"
+            browser,
+            token,
+            question="What early termination fee applies under my verified contract?",
         )
         assert any("$90.00" in item["content"] for item in old_workspace["history"])
         target = store.fixtures()["pro-waived"]
@@ -575,7 +577,9 @@ async def remaining(number, browser, token):
         replay, reset = await state.store.journal(token, 0)
         assert reset and not replay
         _, new_workspace = await quote(
-            browser, token, question="What early termination fee applies under my verified contract?"
+            browser,
+            token,
+            question="What early termination fee applies under my verified contract?",
         )
         assert all("$90.00" not in item["content"] for item in new_workspace["history"])
 

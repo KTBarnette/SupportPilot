@@ -1,0 +1,34 @@
+services:
+  db:
+    image: supportpilot-m7-postgres
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_PASSWORD: disposable-postgres-fixture
+    volumes: !override
+      - database:/var/lib/postgresql/data
+    networks:
+      database:
+        aliases: [postgres.railway.internal]
+  app:
+    ports: !override
+      - "127.0.0.1:23765:8080"
+    environment:
+      SUPPORTPILOT_ENV: production
+      SUPPORTPILOT_ORIGIN: https://localhost:23765
+      SUPPORTPILOT_REVIEWER_CODE: local-only-reviewer-fixture-not-a-secret
+      DATABASE_URL: postgresql://supportpilot_local:disposable-postgres-fixture@postgres.railway.internal/supportpilot
+      SUPPORTPILOT_ALLOW_PAID: "0"
+      SUPPORTPILOT_RESERVATION_LIMIT_MILLS: "0"
+      SUPPORTPILOT_RAG_MODE: offline
+      SUPPORTPILOT_TOOLS: offline
+    volumes:
+      - ./artifacts/m7-tls:/app/test-tls:ro
+      - ./apps/api/tests/m5_fixture.py:/app/m5_fixture.py:ro
+      - ./apps/api/tests/m7_fixture.py:/app/m7_fixture.py:ro
+      - ./apps/api/tests/m7_budget.py:/app/m7_budget.py:ro
+    command: ["/app/.venv/bin/python", "m7_fixture.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://127.0.0.1:8080/api/ready', context=ssl._create_unverified_context(), timeout=3)"]

@@ -17,10 +17,11 @@ from websockets.exceptions import WebSocketException
 
 from . import agent
 from . import session_store as state
+from .config import budget_mills
 from .conversation import (
-    COOKIE,
     interrupt_worker,
     local_origin,
+    session_cookie,
     start_worker,
     voice_enabled,
 )
@@ -72,7 +73,8 @@ async def reserve_voice() -> bool:
     ) as db:
         cursor = await db.execute(
             "UPDATE m1_voice_budget SET reservations = reservations + 1 "
-            "WHERE singleton AND reservations * 30 + chat_reservations + policy_seed_reservations <= 870 RETURNING reservations"
+            "WHERE singleton AND reservations * 30 + chat_reservations + policy_seed_reservations + 30 <= %s RETURNING reservations",
+            (budget_mills(),),
         )
         return await cursor.fetchone() is not None
 
@@ -396,7 +398,7 @@ def bounded_text_delta(text: str) -> str:
 
 @router.websocket("/api/voice")
 async def voice(browser: WebSocket) -> None:
-    token = browser.cookies.get(COOKIE)
+    token = browser.cookies.get(session_cookie())
     if not local_origin(browser.headers) or not token:
         await browser.close(code=1008)
         return
