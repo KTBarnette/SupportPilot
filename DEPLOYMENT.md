@@ -42,11 +42,17 @@ The TypeScript IaC defines one app, one private PostgreSQL 17 service with pgvec
    railway config plan
    railway config apply
    railway up --service postgres --detach
+   railway deployment list --service postgres
+   ```
+
+3. Before uploading the app, attach the authorized app domain and set the shared canonical HTTPS origin to match it. Confirm private Postgres is healthy and its shared connection URI is set. Then upload and inspect the app:
+
+   ```sh
    railway up --service app --detach
    railway deployment list --service app
    ```
 
-3. Configure the approved app domain and its canonical HTTPS origin. Keep the database private. Verify `/api/health` and `/api/ready` against the actual URL. The app connects to Postgres using password authentication over Railway’s isolated network. It applies packaged SQL in order under an advisory lock and checks immutable checksums on subsequent starts. The default profile seeds approved offline policies at boot. Live embeddings require the separately authorized seed procedure. Readiness includes the catalog associated with the selected embedding mode.
+   Keep the database private. Verify `/api/health` and `/api/ready` against the actual URL. The app connects to Postgres using password authentication over Railway’s isolated network. It applies packaged SQL in order under an advisory lock and checks immutable checksums on subsequent starts. The default profile seeds approved offline policies at boot. Live embeddings require the separately authorized seed procedure. Readiness includes the catalog associated with the selected embedding mode.
 4. Observe deployment result, logs and reservation delta. From a fresh browser, verify access denial, reviewer admission, same-origin cookies, SSE, WSS, citation, receipt and the authorized device/provider checks. Preserve dated evidence. The public URL and exact Railway edge behavior remain validation gates until observed.
 
 ### Validate IaC types without a Railway account
