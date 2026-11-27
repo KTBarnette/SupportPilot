@@ -82,3 +82,13 @@ See the [M4 evidence and handoff](M4_EVIDENCE.md) for tested revisions, reproduc
 | OBS-01 | Scoped stage timing with explicit unavailable values and distinct backend and browser clocks. | Expanded prompt/usage evidence and live timing. |
 
 See [M5 evidence and the consolidated physical procedure](M5_EVIDENCE.md).
+
+## M6 candidate evidence
+
+| ID | Offline evidence | Remaining acceptance |
+|---|---|---|
+| OBS-01 | Session-scoped diagnostic profile, safe tool traces, timing by source, reported token counts and separately estimated text cost. API and Chromium fixtures validate redaction, retention and unavailable states. | Verify live usage fields and an audible stop alongside measured render timing. |
+| RES-01 | HTTPX fixtures classify 429 and quota. PostgreSQL tests cover timeout, server-enforced cooldown, one explicit idempotent retry, failed-draft cleanup and cross-session denial. | Authorized live canary and separate independent security review. |
+| RES-02 | The M4 deterministic evaluator and M6 hosted workflow retain tool timeout, retry, cancellation and rollback coverage. | Demonstration evidence for the resilience walkthrough. |
+
+See [M6 evidence](M6_EVIDENCE.md) and the [integrated physical checklist](M5_EVIDENCE.md#integrated-november-27-acceptance-session).

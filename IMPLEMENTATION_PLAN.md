@@ -10,7 +10,7 @@ Budget is 24 focused hours. Target submission by December 1, 2026, ahead of the 
 | M3 Retrieval | 2.5 | Dependent implementation and offline evaluation complete. Reconcile with verified main after M2 acceptance. Live semantic recall and grounding gates remain open. |
 | M4 Tools | 3.0 | Offline planner, shared grounding and simulated upgrades implemented on a dependent branch. Provider-directed selection and physical demo acceptance remain open. See [M4 evidence](M4_EVIDENCE.md). |
 | M5 Integrated voice | 3.5 | Shared agent, interruption, timing and canonical state verified offline. Physical and live checks remain open. See [M5 evidence](M5_EVIDENCE.md). |
-| M6 Observability, resilience, and security | 2.5 | Measured traces and bounded timeout, rate limit, and tool failure behavior. Complete independent security review. |
+| M6 Observability, resilience, and security | 2.5 | Redacted diagnostics, provider usage and bounded recovery implemented and verified offline. Live evidence and independent security review remain open. See [M6 evidence](M6_EVIDENCE.md). |
 | M7 Deployment | 2.5 | Authorized exact commit deployed and verified through clean-browser public smoke. |
 | M8 Submission | 2.0 | Fresh-clone README, verified recording and three accessible links, approved publication and email. |
 

@@ -93,3 +93,5 @@ Open http://127.0.0.1:20765. Ask “Can I move to Enterprise, and what fee appli
 See the [November 27 handoff](M4_EVIDENCE.md) for dependency reconciliation, exact local checks, and outstanding acceptance.
 
 For the integrated voice fixture, physical gate and budget, see [M5 evidence](M5_EVIDENCE.md).
+
+Use **Turn diagnostics** to inspect recent redacted timing and Responses usage where present. See [M6 evidence](M6_EVIDENCE.md) for offline recovery verification and the integrated handoff.
