@@ -71,3 +71,14 @@ See [M3 evidence](M3_EVIDENCE.md) for the exact baseline, commands, and reconcil
 | RES-02 | M4-21–27 cover transient failure, timeout, retry exhaustion, dead turns, database rollback, and restored durable state. | Authorized live resilience validation and demo F. |
 
 See the [M4 evidence and handoff](M4_EVIDENCE.md) for tested revisions, reproduction, and dependency reconciliation.
+
+## M5 candidate evidence
+
+| ID | Offline evidence | Remaining acceptance |
+|---|---|---|
+| UI-03 / UI-04 | Real Chromium AudioWorklet synthetic input and real app socket with deterministic partial/final transcription. Existing microphone denial, waveform and recovery checks run. | Physical desktop Chrome input, permission, routing and caption behavior. |
+| UI-05 | In-flight retrieval, tool and synthesis races plus actual browser render-stop acknowledgement, duplicate suppression and cross-tab regressions. | Audibility and timing on built-in speakers and AirPods. |
+| RES-03 / ORCH-02 / ORCH-03 | The shared agent processes both modalities. The integrated $90.00 scenario preserves evidence, progress, pending action and one receipt across the switch. Bidirectional memory passed in the PostgreSQL fixture. | Integrated physical walkthrough and separately authorized live provider selection. |
+| OBS-01 | Scoped stage timing with explicit unavailable values and distinct backend and browser clocks. | Expanded prompt/usage evidence and live timing. |
+
+See [M5 evidence and the consolidated physical procedure](M5_EVIDENCE.md).
