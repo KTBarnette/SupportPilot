@@ -53,7 +53,9 @@ class Transcription:
             self.marker = base64.b64decode(event["audio"])[0]
         if event["type"] == "input_audio_buffer.commit":
             text = (
-                "Remember my voice reference is cobalt."
+                "Hold synthetic playback."
+                if self.marker == 3
+                else "Remember my voice reference is cobalt."
                 if self.marker == 2
                 else "What is the chat reference?"
             )
@@ -85,6 +87,8 @@ class VoiceFixture:
         yield Transcription()
 
     async def answer(self, messages):
+        if messages[-1]["content"] == "Hold synthetic playback.":
+            return VoiceAnswer("This fixture waits before playback.")
         if "cobalt" in messages[-1]["content"].lower():
             return VoiceAnswer("I will remember your voice reference.")
         found = any("amber" in message["content"].lower() for message in messages)
@@ -97,3 +101,14 @@ class VoiceFixture:
 
 conversation.stream_answer = chat_reply
 voice.OpenAIVoice = VoiceFixture
+
+synthesize = voice.synthesize
+
+
+async def fixture_synthesis(text):
+    if text == "This fixture waits before playback.":
+        await asyncio.sleep(1.2)
+    return await synthesize(text)
+
+
+voice.synthesize = fixture_synthesis

@@ -150,3 +150,38 @@ test("a new voice turn supersedes an active chat draft without committing stale 
   await expect(page.getByText("Your chat reference is amber.", { exact: true })).toBeVisible();
   await expect(page.getByText("This stale reply must never be saved.")).toHaveCount(0);
 });
+
+for (const queued of [false, true]) {
+  test(`cross-tab chat retires ${queued ? "queued" : "still-synthesizing"} voice playback`, async ({ page, context }) => {
+    await page.goto("/");
+    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    const tab = await context.newPage();
+    await tab.goto("/");
+    await expect(tab.getByText("Connected", { exact: true })).toBeVisible();
+    const received = await page.evaluateHandle((marker) => {
+      const events: string[] = [];
+      const socket = new WebSocket(location.origin.replace("http:", "ws:") + "/api/voice");
+      socket.onmessage = ({ data }) => {
+        const event = JSON.parse(data);
+        events.push(event.type);
+        if (event.type === "ready") {
+          socket.send("start");
+          const frame = new Uint8Array(4800).fill(marker);
+          socket.send(frame);
+          socket.send(frame);
+          socket.send("commit");
+        }
+      };
+      return { events, socket };
+    }, queued ? 2 : 3);
+    await expect.poll(() => received.evaluate((state) => state.events)).toContain(queued ? "playback" : "answer");
+    await send(tab, "Open a newer chat turn in this tab.");
+    await expect.poll(() => received.evaluate((state) => state.events)).toContain("playback_cancelled");
+    const journal = await received.evaluate(({ events, socket }) => { socket.close(); return events; });
+    expect(journal.filter((type) => type === "answer")).toHaveLength(1);
+    expect(journal.filter((type) => type === "playback")).toHaveLength(queued ? 1 : 0);
+    const history = tab.getByRole("list", { name: "Conversation" });
+    await expect(history).toContainText("The chat turn completed.");
+    await expect(history.getByText(queued ? "I will remember your voice reference." : "This fixture waits before playback.", { exact: true })).toHaveCount(1);
+  });
+}
