@@ -17,7 +17,7 @@ git merge-base --is-ancestor "$base" "$m2"
 git merge-base --is-ancestor "$m2" "$target"
 git worktree add --detach "$worktree" "$base"
 git diff --binary "$base" "$m2" | git -C "$worktree" apply --index
-git -C "$worktree" commit -m "rehearsal: squash accepted M2 patch"
+git -C "$worktree" commit -m "rehearsal: squash preserved M2 patch"
 for patch in $(git rev-list --reverse --ancestry-path "$m2..$target"); do
   git -C "$worktree" cherry-pick "$patch"
 done

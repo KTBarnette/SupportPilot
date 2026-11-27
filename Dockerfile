@@ -20,6 +20,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SUPPORTPILOT_STATIC_DIR=/app/st
 RUN apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends espeak-ng=1.51+dfsg-10+deb12u2 \
+    && apt-get purge -y libsqlite3-0 \
+    && find /usr/local/lib/python3.13/lib-dynload -maxdepth 1 -name '_sqlite3*.so' -delete \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=api-build /app/.venv /app/.venv
 COPY --from=web /build/out /app/static
