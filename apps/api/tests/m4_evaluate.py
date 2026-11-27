@@ -554,6 +554,10 @@ async def remaining(number, browser, token):
         assert (await decision(browser, confirmation)).status_code == 200
         assert len(await ledger(token)) == 1
     elif number == 29:
+        _, old_workspace = await quote(
+            browser, token, question="What early termination fee applies under my verified contract?"
+        )
+        assert any("$90.00" in item["content"] for item in old_workspace["history"])
         target = store.fixtures()["pro-waived"]
         response = await browser.post(
             "/api/identity/verify",
@@ -566,10 +570,14 @@ async def remaining(number, browser, token):
         assert (await decision(browser, confirmation)).json() == {
             "error": "confirmation_stale"
         }
-        assert not (await history(browser))["confirmation"]
-        assert not any(
-            row["type"] == "confirmation_required" for row in await events(token)
+        isolated = await history(browser)
+        assert isolated["confirmation"] is None and isolated["history"] == []
+        replay, reset = await state.store.journal(token, 0)
+        assert reset and not replay
+        _, new_workspace = await quote(
+            browser, token, question="What early termination fee applies under my verified contract?"
         )
+        assert all("$90.00" not in item["content"] for item in new_workspace["history"])
 
 
 async def run_case(case):

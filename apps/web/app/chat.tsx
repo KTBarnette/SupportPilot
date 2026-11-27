@@ -19,7 +19,7 @@ type TurnEvent = {
   timestamp?: string;
   type: "started" | "message" | "delta" | "completed" | "failed" | "cancelled"
     | "retrieval_started" | "evidence_checked" | "policy_result" | "tool_started" | "tool_retrying"
-    | "tool_result" | "tool_failed" | "confirmation_required" | "confirmation_cancelled" | "action_recorded" | "voice_metric";
+    | "tool_result" | "tool_failed" | "confirmation_required" | "confirmation_cancelled" | "action_recorded" | "voice_metric" | "workspace_changed";
   payload: { role?: Message["role"]; content?: string; citations?: Citation[]; text?: string; message?: string; tool?: string; confirmation_id?: string; expires_at?: string; snapshot?: Quote; receipt?: Receipt; stage?: string; elapsed_ms?: number; source?: string; retryable?: boolean; retry_seconds?: number };
 };
 
@@ -106,7 +106,15 @@ export default function Chat() {
       if (event.sequence <= cursor.current) return;
       cursor.current = event.sequence;
       const { type, turn_id: id, modality, payload } = event;
-      if (type === "message" && payload.role && typeof payload.content === "string") {
+      if (type === "workspace_changed") {
+        setHistory([]);
+        setActive(null);
+        setConfirmation(null);
+        setReceipts([]);
+        setDiagnosticScope((previous) => previous + 1);
+        voice.current?.stop();
+        void refresh();
+      } else if (type === "message" && payload.role && typeof payload.content === "string") {
         const message = { role: payload.role, content: payload.content, citations: payload.citations };
         setHistory((current) => [...current, message].slice(-60));
       } else if (type === "started") {
@@ -174,7 +182,10 @@ export default function Chat() {
         setConnection(message);
         void refresh().then((snapshot) => { if (snapshot) connect(); });
       }
-      source.addEventListener("reset", () => reconnect("Restoring conversation"));
+      source.addEventListener("reset", () => {
+        setDiagnosticScope((previous) => previous + 1);
+        reconnect("Restoring conversation");
+      });
       source.addEventListener("session-ended", () => {
         if (!current()) return;
         setDiagnosticScope((previous) => previous + 1);

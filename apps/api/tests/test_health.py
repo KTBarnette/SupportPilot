@@ -32,3 +32,11 @@ def test_readiness_handles_connection_error(monkeypatch):
 
     assert response.status_code == 503
     assert response.json() == {"status": "unavailable"}
+
+
+def test_api_rejects_oversize_and_redacts_validation_input():
+    data = b"x" * 4097
+    assert client.post("/api/turns", content=data).status_code == 413
+    response = client.post("/api/turns", json={"id": "private-input-marker"})
+    assert response.status_code == 422
+    assert "private-input-marker" not in response.text

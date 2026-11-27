@@ -186,7 +186,7 @@ def usage_counts(body: dict) -> dict:
 
 
 def bounded_text(text: str) -> str:
-    return text.encode("utf-8")[:MESSAGE_BYTES].decode("utf-8", errors="ignore").strip()
+    return text.encode("utf-8", errors="ignore")[:MESSAGE_BYTES].decode("utf-8", errors="ignore").strip()
 
 
 class OpenAIVoice:

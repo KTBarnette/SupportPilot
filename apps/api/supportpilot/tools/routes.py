@@ -11,6 +11,13 @@ from . import executor, store
 router = APIRouter()
 
 
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(pairs) != len(result):
+        raise ValueError("Duplicate JSON field")
+    return result
+
+
 async def body(request):
     from ..conversation import authenticated
 
@@ -28,7 +35,7 @@ async def body(request):
             raise HTTPException(413, "Request too large.")
         data.extend(chunk)
     try:
-        value = json.loads(data)
+        value = json.loads(data, object_pairs_hook=unique_fields)
     except (ValueError, UnicodeError):
         value = None
     if not isinstance(value, dict):

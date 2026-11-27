@@ -3,10 +3,13 @@ from pathlib import Path
 
 import psycopg
 from fastapi import FastAPI, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .conversation import router as conversation_router
 from .observability import router as observability_router
+from .request_limits import LimitAPIRequests
 from .tools.routes import router as tools_router
 from .voice import router as voice_router
 
@@ -15,6 +18,12 @@ app.include_router(conversation_router)
 app.include_router(voice_router)
 app.include_router(tools_router)
 app.include_router(observability_router)
+app.add_middleware(LimitAPIRequests)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request, _error):
+    return JSONResponse({"detail": "Invalid request."}, status_code=422)
 
 
 @app.middleware("http")

@@ -44,10 +44,31 @@ async def verify(token, alias, code):
                 WHERE session_id=%s AND state='pending'""",
             (token,),
         )
+        identity = account["identity"] if account and match else None
+        previous = await state.one(
+            db,
+            "SELECT account_id FROM support_policy_bindings WHERE session_id=%s",
+            (token,),
+        )
+        if previous and (
+            not identity or account["account_id"] != previous["account_id"]
+        ):
+            # A different verified workspace cannot inherit the old transcript,
+            # drafts, journal, or playback authority. Durable receipts stay scoped.
+            await db.execute(
+                "UPDATE support_turns SET status='cancelled', draft='' WHERE session_id=%s AND status='running'",
+                (token,),
+            )
+            await db.execute(
+                "DELETE FROM support_messages WHERE session_id=%s", (token,)
+            )
+            await db.execute("DELETE FROM support_events WHERE session_id=%s", (token,))
+            await state.event(
+                db, token, {"id": uuid4(), "modality": "chat"}, "workspace_changed", {}
+            )
         await db.execute(
             "DELETE FROM support_policy_bindings WHERE session_id=%s", (token,)
         )
-        identity = account["identity"] if account and match else None
         await db.execute(
             """INSERT INTO support_fixture_identities(session_id, principal, generation, attempted_at)
                 VALUES (%s,%s,%s,%s::timestamptz[] || now()) ON CONFLICT(session_id) DO UPDATE
