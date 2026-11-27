@@ -1,0 +1,1421 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SupportPilot proposed M4 contracts",
+  "$defs": {
+    "cents": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2400000000
+    },
+    "citation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "policy"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "revision": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "section": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "title",
+            "revision",
+            "section"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "agreement"
+            },
+            "id": {
+              "const": "verified-agreement"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "revision": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "section": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "title",
+            "revision",
+            "section"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "public_error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "verification_failed",
+            "authorization_required",
+            "unsupported_transition",
+            "not_eligible",
+            "agreement_unavailable",
+            "policy_unavailable",
+            "invalid_arguments",
+            "timeout",
+            "temporary_unavailable",
+            "cancelled",
+            "deadline_exceeded",
+            "tool_limit",
+            "stale_generation"
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "retryable"
+      ],
+      "additionalProperties": false
+    },
+    "tool_call": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "verify_identity"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "account_alias": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "pattern": "^[a-z0-9-]+$"
+                },
+                "demo_code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24,
+                  "pattern": "^DEMO-[0-9]{2}-ONLY$"
+                }
+              },
+              "required": [
+                "account_alias",
+                "demo_code"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "get_subscription"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "get_contract"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "retrieve_policy"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "topic": {
+                  "enum": [
+                    "upgrade",
+                    "contract_fee",
+                    "plan_limits"
+                  ]
+                }
+              },
+              "required": [
+                "query",
+                "topic"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "prepare_upgrade"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "target_tier": {
+                  "const": "Enterprise"
+                }
+              },
+              "required": [
+                "target_tier"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "tool_result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "verify_identity"
+            },
+            "status": {
+              "const": "ok"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "verified"
+                },
+                "role": {
+                  "enum": [
+                    "member",
+                    "owner"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "role"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "get_subscription"
+            },
+            "status": {
+              "const": "ok"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "tier": {
+                  "enum": [
+                    "Starter",
+                    "Professional",
+                    "Enterprise"
+                  ]
+                },
+                "workspace_active": {
+                  "type": "boolean"
+                },
+                "subscription_version": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 96,
+                  "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+                }
+              },
+              "required": [
+                "tier",
+                "workspace_active",
+                "subscription_version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "get_contract"
+            },
+            "status": {
+              "const": "ok"
+            },
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "month_to_month"
+                    },
+                    "contract_version": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "contract_version"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "fixed_term"
+                    },
+                    "rule": {
+                      "const": "WAIVED"
+                    },
+                    "contract_version": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "rule",
+                    "contract_version"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "fixed_term"
+                    },
+                    "rule": {
+                      "const": "FEE20"
+                    },
+                    "contract_version": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+                    },
+                    "periods_remaining": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 120
+                    },
+                    "eligible_charge_per_period_usd_cents": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "rule",
+                    "contract_version",
+                    "periods_remaining",
+                    "eligible_charge_per_period_usd_cents"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "enterprise_order"
+                    },
+                    "contract_version": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "contract_version"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "retrieve_policy"
+            },
+            "status": {
+              "const": "ok"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "disposition": {
+                  "const": "grounded"
+                },
+                "fact_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 96,
+                    "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                },
+                "citations": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/citation"
+                  },
+                  "minItems": 1,
+                  "maxItems": 4
+                }
+              },
+              "required": [
+                "disposition",
+                "fact_ids",
+                "citations"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "prepare_upgrade"
+            },
+            "status": {
+              "const": "ok"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "needs_confirmation"
+                },
+                "target_tier": {
+                  "const": "Enterprise"
+                },
+                "fee_usd_cents": {
+                  "$ref": "#/$defs/cents"
+                },
+                "currency": {
+                  "const": "USD"
+                },
+                "citations": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/citation"
+                  },
+                  "minItems": 1,
+                  "maxItems": 8
+                }
+              },
+              "required": [
+                "status",
+                "target_tier",
+                "fee_usd_cents",
+                "currency",
+                "citations"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "verify_identity"
+            },
+            "status": {
+              "const": "error"
+            },
+            "error": {
+              "$ref": "#/$defs/public_error"
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "error"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "get_subscription"
+            },
+            "status": {
+              "const": "error"
+            },
+            "error": {
+              "$ref": "#/$defs/public_error"
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "error"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "get_contract"
+            },
+            "status": {
+              "const": "error"
+            },
+            "error": {
+              "$ref": "#/$defs/public_error"
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "error"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "retrieve_policy"
+            },
+            "status": {
+              "const": "error"
+            },
+            "error": {
+              "$ref": "#/$defs/public_error"
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "error"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "prepare_upgrade"
+            },
+            "status": {
+              "const": "error"
+            },
+            "error": {
+              "$ref": "#/$defs/public_error"
+            }
+          },
+          "required": [
+            "tool",
+            "status",
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "snapshot": {
+      "type": "object",
+      "properties": {
+        "target_tier": {
+          "const": "Enterprise"
+        },
+        "fee_usd_cents": {
+          "$ref": "#/$defs/cents"
+        },
+        "currency": {
+          "const": "USD"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/citation"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "required": [
+        "target_tier",
+        "fee_usd_cents",
+        "currency",
+        "citations"
+      ],
+      "additionalProperties": false
+    },
+    "confirmation_prompt": {
+      "type": "object",
+      "properties": {
+        "confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_-]{22,96}$"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        }
+      },
+      "required": [
+        "confirmation_id",
+        "expires_at",
+        "snapshot"
+      ],
+      "additionalProperties": false
+    },
+    "confirmation_accept": {
+      "type": "object",
+      "properties": {
+        "decision": {
+          "const": "accept"
+        }
+      },
+      "required": [
+        "decision"
+      ],
+      "additionalProperties": false
+    },
+    "receipt": {
+      "type": "object",
+      "properties": {
+        "receipt_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_-]{22,96}$"
+        },
+        "target_tier": {
+          "const": "Enterprise"
+        },
+        "fee_usd_cents": {
+          "$ref": "#/$defs/cents"
+        },
+        "currency": {
+          "const": "USD"
+        },
+        "status": {
+          "const": "simulated_request_recorded"
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/citation"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "required": [
+        "receipt_id",
+        "target_tier",
+        "fee_usd_cents",
+        "currency",
+        "status",
+        "recorded_at",
+        "citations"
+      ],
+      "additionalProperties": false
+    },
+    "confirmation_result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "receipt": {
+              "$ref": "#/$defs/receipt"
+            }
+          },
+          "required": [
+            "receipt"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "enum": [
+                "confirmation_not_found",
+                "confirmation_expired",
+                "confirmation_stale",
+                "confirmation_cancelled",
+                "confirmation_unavailable",
+                "request_already_pending"
+              ]
+            }
+          },
+          "required": [
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "progress_event": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "tool_started"
+            },
+            "sequence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "event_id": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,15}$"
+            },
+            "turn_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "correlation_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "modality": {
+              "enum": [
+                "chat",
+                "voice"
+              ]
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 96,
+                  "pattern": "^[a-zA-Z0-9_-]{22,96}$"
+                },
+                "tool": {
+                  "enum": [
+                    "verify_identity",
+                    "get_subscription",
+                    "get_contract",
+                    "retrieve_policy",
+                    "prepare_upgrade"
+                  ]
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2
+                }
+              },
+              "required": [
+                "call_id",
+                "tool",
+                "attempt"
+              ],
+              "additionalProperties": false
+            },
+            "version": {
+              "const": 1
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "type",
+            "sequence",
+            "event_id",
+            "turn_id",
+            "correlation_id",
+            "modality",
+            "payload",
+            "version",
+            "timestamp"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "tool_retrying"
+            },
+            "sequence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "event_id": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,15}$"
+            },
+            "turn_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "correlation_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "modality": {
+              "enum": [
+                "chat",
+                "voice"
+              ]
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 96,
+                  "pattern": "^[a-zA-Z0-9_-]{22,96}$"
+                },
+                "tool": {
+                  "enum": [
+                    "verify_identity",
+                    "get_subscription",
+                    "get_contract",
+                    "retrieve_policy",
+                    "prepare_upgrade"
+                  ]
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2
+                },
+                "reason": {
+                  "enum": [
+                    "timeout",
+                    "temporary_unavailable"
+                  ]
+                }
+              },
+              "required": [
+                "call_id",
+                "tool",
+                "attempt",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            "version": {
+              "const": 1
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "type",
+            "sequence",
+            "event_id",
+            "turn_id",
+            "correlation_id",
+            "modality",
+            "payload",
+            "version",
+            "timestamp"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "tool_result"
+            },
+            "sequence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "event_id": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,15}$"
+            },
+            "turn_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "correlation_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "modality": {
+              "enum": [
+                "chat",
+                "voice"
+              ]
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 96,
+                  "pattern": "^[a-zA-Z0-9_-]{22,96}$"
+                },
+                "tool": {
+                  "enum": [
+                    "verify_identity",
+                    "get_subscription",
+                    "get_contract",
+                    "retrieve_policy",
+                    "prepare_upgrade"
+                  ]
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2
+                },
+                "status": {
+                  "const": "ok"
+                }
+              },
+              "required": [
+                "call_id",
+                "tool",
+                "attempt",
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            "version": {
+              "const": 1
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "type",
+            "sequence",
+            "event_id",
+            "turn_id",
+            "correlation_id",
+            "modality",
+            "payload",
+            "version",
+            "timestamp"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "tool_failed"
+            },
+            "sequence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "event_id": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,15}$"
+            },
+            "turn_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "correlation_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "modality": {
+              "enum": [
+                "chat",
+                "voice"
+              ]
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 96,
+                  "pattern": "^[a-zA-Z0-9_-]{22,96}$"
+                },
+                "tool": {
+                  "enum": [
+                    "verify_identity",
+                    "get_subscription",
+                    "get_contract",
+                    "retrieve_policy",
+                    "prepare_upgrade"
+                  ]
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2
+                },
+                "error": {
+                  "$ref": "#/$defs/public_error"
+                }
+              },
+              "required": [
+                "call_id",
+                "tool",
+                "attempt",
+                "error"
+              ],
+              "additionalProperties": false
+            },
+            "version": {
+              "const": 1
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "type",
+            "sequence",
+            "event_id",
+            "turn_id",
+            "correlation_id",
+            "modality",
+            "payload",
+            "version",
+            "timestamp"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "confirmation_required"
+            },
+            "sequence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "event_id": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,15}$"
+            },
+            "turn_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "correlation_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "modality": {
+              "enum": [
+                "chat",
+                "voice"
+              ]
+            },
+            "payload": {
+              "$ref": "#/$defs/confirmation_prompt"
+            },
+            "version": {
+              "const": 1
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "type",
+            "sequence",
+            "event_id",
+            "turn_id",
+            "correlation_id",
+            "modality",
+            "payload",
+            "version",
+            "timestamp"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "action_recorded"
+            },
+            "sequence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "event_id": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,15}$"
+            },
+            "turn_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "correlation_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "pattern": "^[a-zA-Z0-9_:#@./-]+$"
+            },
+            "modality": {
+              "enum": [
+                "chat",
+                "voice"
+              ]
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "receipt": {
+                  "$ref": "#/$defs/receipt"
+                }
+              },
+              "required": [
+                "receipt"
+              ],
+              "additionalProperties": false
+            },
+            "version": {
+              "const": 1
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "type",
+            "sequence",
+            "event_id",
+            "turn_id",
+            "correlation_id",
+            "modality",
+            "payload",
+            "version",
+            "timestamp"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "planner_proposal": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "verify_identity"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "get_subscription"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "get_contract"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "retrieve_policy"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "topic": {
+                  "enum": [
+                    "upgrade",
+                    "contract_fee",
+                    "plan_limits"
+                  ]
+                }
+              },
+              "required": [
+                "query",
+                "topic"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "const": "prepare_upgrade"
+            },
+            "arguments": {
+              "type": "object",
+              "properties": {
+                "target_tier": {
+                  "const": "Enterprise"
+                }
+              },
+              "required": [
+                "target_tier"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool",
+            "arguments"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/planner_proposal"
+    },
+    {
+      "$ref": "#/$defs/tool_result"
+    },
+    {
+      "$ref": "#/$defs/confirmation_accept"
+    },
+    {
+      "$ref": "#/$defs/confirmation_result"
+    },
+    {
+      "$ref": "#/$defs/progress_event"
+    }
+  ],
+  "description": "Tool call covers internal adapter input. Planner proposal covers model input to the server. Confirmed mutation has no planner proposal variant."
+}

@@ -6,11 +6,13 @@ from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 
 from .conversation import router as conversation_router
+from .tools.routes import router as tools_router
 from .voice import router as voice_router
 
 app = FastAPI(title="SupportPilot", docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(conversation_router)
 app.include_router(voice_router)
+app.include_router(tools_router)
 
 
 @app.get("/api/health")
@@ -36,7 +38,9 @@ def readiness(response: Response) -> dict[str, str]:
                             'support_policy_catalog', 'support_policy_bindings',
                             'support_policy_accounts', 'support_policy_revisions',
                             'support_policy_chunks',
-                            'support_policy_embeddings', 'support_policy_facts'
+                            'support_policy_embeddings', 'support_policy_facts',
+                            'support_fixture_identities', 'support_upgrade_quotes',
+                            'support_upgrade_receipts'
                         ]) AS required(name) WHERE to_regclass(format('%I.%I', current_schema(), required.name)) IS NULL
                     )
                     """

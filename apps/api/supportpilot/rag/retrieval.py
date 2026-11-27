@@ -36,7 +36,7 @@ async def account_for(db, token):
         """
         SELECT a.record FROM support_policy_bindings b
         JOIN support_policy_accounts a ON a.account_id=b.account_id
-        WHERE b.session_id=%s
+        WHERE b.session_id=%s AND (b.expires_at IS NULL OR b.expires_at > now())
     """,
         (token,),
     )

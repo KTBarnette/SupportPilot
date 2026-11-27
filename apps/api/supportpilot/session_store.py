@@ -185,7 +185,11 @@ class PostgresSessions:
         seq = await one(
             db, "SELECT sequence FROM support_sessions WHERE id=%s", (token,)
         )
+        from .tools import executor as tools
+        from .tools import store as upgrades
+
         return {
+            **(await upgrades.snapshot(db, token) if tools.enabled() else {}),
             "history": await history(db, token),
             "cursor": seq["sequence"],
             "active": {
@@ -304,8 +308,9 @@ class PostgresSessions:
                 return True
         return False
 
-    async def finish(self, token, turn_id, status, text="", *, policy=None):
+    async def finish(self, token, turn_id, status, text="", *, policy=None, upgrade=None):
         from .rag.retrieval import verify_publication
+        from .tools.store import write_quote
 
         async with connect() as db:
             turn = await self._current(db, token, turn_id)
@@ -313,7 +318,12 @@ class PostgresSessions:
                 return False
             if status == "completed":
                 citations = policy.citations if policy else ()
-                if citations and not await verify_publication(
+                if upgrade:
+                    if not await write_quote(db, token, turn, upgrade):
+                        await terminal(db, token, turn, "failed", "The upgrade evidence changed. Ask for a fresh quote.")
+                        return False
+                    citations = upgrade["quote"]["citations"]
+                if policy and citations and not await verify_publication(
                     db, token, citations, policy.account_id, policy.manifest_hash
                 ):
                     await terminal(
@@ -335,7 +345,11 @@ class PostgresSessions:
                     if turn["modality"] == "chat":
                         await event(db, token, turn, "delta", {"text": text})
                 if text:
-                    await message(db, token, turn, "assistant", text, citations)
+                    # Quotes are private session state and are replayed from the
+                    # authorized snapshot, rather than the durable transcript.
+                    await message(db, token, turn, "assistant",
+                                  "Review the simulated upgrade quote in the confirmation panel." if upgrade else text,
+                                  () if upgrade else citations)
                 text = ""
             await terminal(db, token, turn, status, text)
             return True
@@ -375,6 +389,20 @@ class PostgresSessions:
             )
             if pending and pending[0]["sequence"] != cursor + 1:
                 return [], True
+            scoped = {"confirmation_required", "action_recorded"}
+            if any(item["type"] in scoped for item in pending):
+                from .tools.store import snapshot
+
+                visible = await snapshot(db, token)
+                active_quote = visible["confirmation"]
+                receipt_ids = {item["receipt_id"] for item in visible["receipts"]}
+                for item in pending:
+                    if item["type"] == "confirmation_required" and (
+                        not active_quote or item["payload"]["confirmation_id"] != active_quote["confirmation_id"]
+                    ):
+                        item.update(type="scope_changed", payload={})
+                    if item["type"] == "action_recorded" and item["payload"]["receipt"]["receipt_id"] not in receipt_ids:
+                        item.update(type="scope_changed", payload={})
             return pending, False
 
 

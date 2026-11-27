@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/m4-tool-orchestration]
   pull_request:
 
 permissions:
@@ -157,6 +157,20 @@ jobs:
       - name: Stop isolated M3 policy stack
         if: always()
         run: docker compose -p supportpilot-m3-test -f compose.yml -f compose.m3-test.yml down -v
+      - name: Start isolated M4 tool stack
+        run: docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml up --build --wait --wait-timeout 90
+      - name: Verify reused database readiness and 30 offline tool scenarios
+        run: |
+          docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml exec -T app /app/.venv/bin/python readiness_regression.py
+          docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml exec -T app /app/.venv/bin/python m4_evaluate.py
+      - name: Verify synthetic tool progress and receipts in Chromium
+        working-directory: apps/web
+        env:
+          SUPPORTPILOT_BASE_URL: http://127.0.0.1:20765
+        run: npm run test:e2e -- tools.spec.ts
+      - name: Stop isolated M4 synthetic stack
+        if: always()
+        run: docker compose --env-file /dev/null -p supportpilot-m4-test -f compose.yml -f compose.m4-test.yml down -v
       - name: Stop the local stack
         if: always()
         run: docker compose down -v

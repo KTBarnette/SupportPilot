@@ -24,5 +24,6 @@ COPY --from=api-build /app/.venv /app/.venv
 COPY --from=web /build/out /app/static
 COPY apps/api/supportpilot /app/supportpilot
 COPY fixtures/m3 /app/fixtures/m3
+COPY fixtures/m4/accounts.json /app/fixtures/m4/accounts.json
 USER 10001
 CMD ["/app/.venv/bin/uvicorn", "supportpilot.main:app", "--host", "0.0.0.0", "--port", "8080", "--ws-max-size", "8192", "--ws-max-queue", "8", "--ws-per-message-deflate", "false"]

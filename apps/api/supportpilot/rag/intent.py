@@ -59,6 +59,8 @@ def classify(question, account):
     if "termination" in q or "early-exit" in q or "early exit" in q:
         if not account:
             return handoff("verification_required", "account_support")
+        if account["verified_role"] != "owner":
+            return handoff("scope_denied", "account_support")
         agreement = account.get("agreement", {})
         if agreement.get("state") != "current":
             return handoff("agreement_unavailable", "contract_support")

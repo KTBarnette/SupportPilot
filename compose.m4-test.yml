@@ -1,0 +1,14 @@
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:20765:8080"
+    environment:
+      SUPPORTPILOT_RAG_MODE: offline
+      SUPPORTPILOT_TOOLS: offline
+    volumes:
+      - ./apps/api/tests/m4_fixture.py:/app/m4_fixture.py:ro
+      - ./apps/api/tests/m4_evaluate.py:/app/m4_evaluate.py:ro
+      - ./apps/api/tests/readiness_regression.py:/app/readiness_regression.py:ro
+      - ./migrations:/migrations:ro
+      - ./fixtures/m4/acceptance.json:/app/fixtures/m4/acceptance.json:ro
+    command: ["/app/.venv/bin/uvicorn", "m4_fixture:app", "--host", "0.0.0.0", "--port", "8080", "--ws-max-size", "8192", "--ws-max-queue", "8", "--ws-per-message-deflate", "false"]

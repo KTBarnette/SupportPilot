@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from . import session_store as state
 from .chat_provider import stream_answer
 from .rag import service as rag
+from .tools import executor as tools
 from .voice_provider import AnswerFailure, bounded_text
 
 router = APIRouter()
@@ -77,6 +78,7 @@ async def sessions(request: Request, response: Response):
         **snapshot,
         "voice_enabled": voice_enabled(),
         "chat_enabled": chat_enabled(),
+        "tools_enabled": tools.enabled(),
     }
 
 
@@ -99,6 +101,11 @@ async def run_chat(token, turn_id, key):
         async with asyncio.timeout(15):
             messages = await state.store.context(token, turn_id)
             if messages is None:
+                return
+            tool = await tools.reply(token, turn_id, messages)
+            if tool is not None:
+                if not tool.cancelled:
+                    await state.store.finish(token, turn_id, "completed", tool.text, upgrade=tool.proposal)
                 return
             policy = await rag.policy_reply(token, turn_id, messages, key)
             if policy is not None:
@@ -147,7 +154,7 @@ async def create_turn(turn: TurnRequest, request: Request, response: Response):
     token = authenticated(request)
     if not chat_enabled():
         raise HTTPException(503, "Live chat is disabled.")
-    text = bounded_text(turn.text)
+    text = bounded_text(tools.redact(turn.text))
     if not text:
         raise HTTPException(422, "Enter a message.")
     try:

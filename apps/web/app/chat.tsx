@@ -6,15 +6,24 @@ import Voice, { type VoiceHandle } from "./voice";
 type Citation = { kind: "policy" | "agreement"; id: string; title: string; revision: string; section: string };
 type Message = { role: "user" | "assistant"; content: string; citations?: Citation[] };
 type Active = { id: string; modality: "chat" | "voice"; draft: string };
-type Snapshot = { history: Message[]; active: Active | null; cursor: number; chat_enabled: boolean; voice_enabled?: boolean };
+type Quote = { target_tier: "Enterprise"; fee_usd_cents: number; currency: "USD"; citations: Citation[] };
+type Confirmation = { confirmation_id: string; expires_at: string; snapshot: Quote };
+type Receipt = Quote & { receipt_id: string; recorded_at: string };
+type Snapshot = { history: Message[]; active: Active | null; cursor: number; chat_enabled: boolean; voice_enabled?: boolean; tools_enabled?: boolean; confirmation?: Confirmation | null; receipts?: Receipt[] };
 type TurnEvent = {
   sequence: number;
   turn_id: string;
   modality: Active["modality"];
   type: "started" | "message" | "delta" | "completed" | "failed" | "cancelled"
-    | "retrieval_started" | "evidence_checked" | "policy_result";
-  payload: { role?: Message["role"]; content?: string; citations?: Citation[]; text?: string; message?: string };
+    | "retrieval_started" | "evidence_checked" | "policy_result" | "tool_started" | "tool_retrying"
+    | "tool_result" | "tool_failed" | "confirmation_required" | "confirmation_cancelled" | "action_recorded";
+  payload: { role?: Message["role"]; content?: string; citations?: Citation[]; text?: string; message?: string; tool?: string; confirmation_id?: string; expires_at?: string; snapshot?: Quote; receipt?: Receipt };
 };
+
+const toolLabels: Record<string, string> = {
+  get_subscription: "Subscription", get_contract: "Agreement", retrieve_policy: "Policy evidence", prepare_upgrade: "Upgrade quote",
+};
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 export default function Chat() {
   const [history, setHistory] = useState<Message[]>([]);
@@ -25,6 +34,12 @@ export default function Chat() {
   const [turnStatus, setTurnStatus] = useState("");
   const [connection, setConnection] = useState("Connecting");
   const [connectionEpoch, setConnectionEpoch] = useState(0);
+  const [toolsEnabled, setToolsEnabled] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [toolStatus, setToolStatus] = useState("");
+  const [actionStatus, setActionStatus] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
   const cursor = useRef(0);
   const messages = useRef<HTMLOListElement>(null);
   const voice = useRef<VoiceHandle>(null);
@@ -42,6 +57,9 @@ export default function Chat() {
       setHistory(snapshot.history);
       setActive(snapshot.active ?? null);
       setAvailable(snapshot.chat_enabled === true);
+      setToolsEnabled(snapshot.tools_enabled === true);
+      setConfirmation(snapshot.confirmation ?? null);
+      setReceipts(snapshot.receipts ?? []);
       return snapshot;
     };
     const task = load().catch(() => {
@@ -67,6 +85,7 @@ export default function Chat() {
         setHistory((current) => [...current, message].slice(-60));
       } else if (type === "started") {
         setActive({ id, modality, draft: "" });
+        setToolStatus("");
         setTurnStatus(modality === "chat" ? "Preparing a reply" : "");
       } else if (type === "delta") {
         setActive((current) => current?.id === id
@@ -75,6 +94,18 @@ export default function Chat() {
         setTurnStatus("Receiving reply");
       } else if (type === "retrieval_started" || type === "evidence_checked") {
         if (modality === "chat") setTurnStatus(type === "retrieval_started" ? "Finding applicable policy" : "Checking policy evidence");
+      } else if (type === "tool_started" || type === "tool_retrying" || type === "tool_result" || type === "tool_failed") {
+        const label = toolLabels[payload.tool ?? ""] ?? "Support tool";
+        const phase = { tool_started: "running", tool_retrying: "retrying", tool_result: "complete", tool_failed: "unavailable" };
+        setToolStatus(`${label} ${phase[type]}`);
+      } else if (type === "confirmation_required" && payload.confirmation_id && payload.expires_at && payload.snapshot) {
+        setConfirmation({ confirmation_id: payload.confirmation_id, expires_at: payload.expires_at, snapshot: payload.snapshot });
+      } else if (type === "confirmation_cancelled") {
+        setConfirmation((current) => current?.confirmation_id === payload.confirmation_id ? null : current);
+      } else if (type === "action_recorded" && payload.receipt) {
+        const receipt = payload.receipt;
+        setReceipts((current) => current.some((entry) => entry.receipt_id === receipt.receipt_id) ? current : [...current, receipt]);
+        void refresh();
       } else if (type === "completed" || type === "failed" || type === "cancelled") {
         setActive((current) => current?.id === id ? null : current);
         if (modality === "chat") setTurnStatus(payload.message ?? "");
@@ -154,12 +185,92 @@ export default function Chat() {
     }
   }
 
+  async function verifyWorkspace(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (actionBusy) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const code = data.get("demo_code");
+    form.reset();
+    setActionBusy(true);
+    setActionStatus("Verifying workspace");
+    try {
+      const response = await fetch("/api/identity/verify", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_alias: data.get("account_alias"), demo_code: code }),
+        signal: AbortSignal.timeout(5000),
+      });
+      setActionStatus(response.ok ? "Workspace verified. Ask for the Enterprise upgrade again."
+        : response.status === 429 ? "Verification attempt limit reached. Try again later."
+          : "Verification failed. Check the synthetic alias and code.");
+      await refresh();
+    } catch {
+      setActionStatus("Verification temporarily unavailable. Try again.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function decide(decision: "accept" | "cancel") {
+    if (!confirmation || actionBusy) return;
+    const id = confirmation.confirmation_id;
+    setActionBusy(true);
+    try {
+      const response = await fetch(`/api/confirmations/${id}/${decision}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }), signal: AbortSignal.timeout(5000),
+      });
+      if (response.ok) {
+        const result = await response.json();
+        setActionStatus(result.receipt ? "Simulated request recorded. No charge or subscription change." : "Quote cancelled.");
+        setConfirmation((current) => current?.confirmation_id === id ? null : current);
+      } else if (response.status === 409 || response.status === 404) {
+        const result = await response.json();
+        setActionStatus(result.error === "request_already_pending" ? "A simulated request is already pending for this workspace."
+          : "This quote is no longer available. Ask for a fresh quote.");
+        setConfirmation((current) => current?.confirmation_id === id ? null : current);
+      } else {
+        setActionStatus("Confirmation temporarily unavailable. Retry this same quote.");
+      }
+      await refresh();
+    } catch {
+      setActionStatus("The connection dropped. Retry this same quote to recover the outcome.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
   return (
     <main className="support">
       <header>
         <h1>SupportPilot</h1>
         <p>Customer support</p>
       </header>
+      {toolsEnabled && (
+        <section className="chat" aria-label="Synthetic upgrade requests">
+          <form onSubmit={verifyWorkspace}>
+            <label htmlFor="account-alias">Synthetic workspace alias</label>
+            <input id="account-alias" name="account_alias" autoComplete="off" required maxLength={40} />
+            <label htmlFor="demo-code">Demo verification code</label>
+            <input id="demo-code" name="demo_code" type="password" autoComplete="off" required maxLength={24} />
+            <button disabled={actionBusy}>Verify workspace</button>
+          </form>
+          <p role="status">{toolStatus}</p>
+          {confirmation && (
+            <section aria-label="Pending upgrade quote">
+              <p>Enterprise upgrade estimate {usd.format(confirmation.snapshot.fee_usd_cents / 100)}</p>
+              <p>Expires at {new Date(confirmation.expires_at).toLocaleTimeString()}. This records a simulated request.</p>
+              <ul aria-label="Quote sources">{confirmation.snapshot.citations.map((citation) =>
+                <li key={citation.id}>{citation.title} · {citation.revision}</li>)}</ul>
+              <button type="button" disabled={actionBusy} onClick={() => void decide("accept")}>Confirm simulated request</button>
+              <button type="button" disabled={actionBusy} onClick={() => void decide("cancel")}>Cancel quote</button>
+            </section>
+          )}
+          {receipts.length > 0 && <ul aria-label="Upgrade receipts">{receipts.map((receipt) =>
+            <li key={receipt.receipt_id}>Simulated request {receipt.receipt_id} · {usd.format(receipt.fee_usd_cents / 100)}</li>)}</ul>}
+          <p role="status">{actionStatus}</p>
+        </section>
+      )}
       <section className="chat" aria-label="Support chat">
         <ol ref={messages} className="messages" aria-label="Conversation" aria-live="polite">
           {history.map(({ role, content, citations }, index) => (

@@ -24,6 +24,7 @@ from .conversation import (
     voice_enabled,
 )
 from .rag import service as rag
+from .tools import executor as tools
 from .voice_playback import PlaybackError, synthesize
 from .voice_provider import (
     SAMPLE_RATE,
@@ -162,16 +163,19 @@ class VoiceConnection:
         await self.emit("answer_request", generation=generation)
         logger.info("voice_turn generation=%d stage=answer_attempted", generation)
         try:
-            policy = await rag.policy_reply(
-                self.token, turn_id, messages, os.getenv("OPENAI_API_KEY")
-            )
-            if policy and policy.route == "cancelled":
-                return
-            answer = (
-                VoiceAnswer(policy.text)
-                if policy
-                else await self.provider.answer(messages)
-            )
+            tool = await tools.reply(self.token, turn_id, messages)
+            policy = None
+            if tool is not None:
+                if tool.cancelled:
+                    return
+                answer = VoiceAnswer(tool.text)
+            else:
+                policy = await rag.policy_reply(
+                    self.token, turn_id, messages, os.getenv("OPENAI_API_KEY")
+                )
+                if policy and policy.route == "cancelled":
+                    return
+                answer = VoiceAnswer(policy.text) if policy else await self.provider.answer(messages)
         except asyncio.CancelledError:
             logger.info(
                 "voice_turn generation=%d stage=answer_cancelled cause=%s",
@@ -202,6 +206,7 @@ class VoiceConnection:
             "completed",
             answer.text,
             **({"policy": policy} if policy else {}),
+            **({"upgrade": tool.proposal} if tool and tool.proposal else {}),
         ):
             await self.emit(
                 "answer",
@@ -243,7 +248,7 @@ class VoiceConnection:
         generation = self.generation
         turn_id = self.turn_id
         self.finished_items.add(self.item_id)
-        text = bounded_text(text)
+        text = bounded_text(tools.redact(text))
         messages = (
             await state.store.context(self.token, turn_id, text) if text else None
         )
@@ -272,7 +277,7 @@ class VoiceConnection:
                     await self.emit(
                         "partial",
                         generation=self.generation,
-                        text=bounded_text_delta(event["delta"]),
+                        text=bounded_text_delta(tools.redact(event["delta"])),
                     )
             elif kind == "input_audio_buffer.committed" and self.phase == "committing":
                 self.item_id = item

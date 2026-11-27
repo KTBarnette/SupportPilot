@@ -1,0 +1,249 @@
+{
+  "synthetic_only": true,
+  "policy_date": "2026-11-26",
+  "accounts": [
+    {
+      "account_id": "starter-flex",
+      "account_alias": "starter-flex",
+      "m3_fixture_account_id": "starter-flex",
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-01",
+        "role": "owner",
+        "demo_code": "DEMO-01-ONLY"
+      },
+      "subscription": {
+        "tier": "Starter",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "month_to_month",
+        "rule": null
+      }
+    },
+    {
+      "account_id": "pro-fee",
+      "account_alias": "pro-fee",
+      "m3_fixture_account_id": "pro-fee",
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-02",
+        "role": "owner",
+        "demo_code": "DEMO-02-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "FEE20",
+        "periods_remaining": 3,
+        "eligible_charge_per_period_usd_cents": 15000
+      }
+    },
+    {
+      "account_id": "pro-waived",
+      "account_alias": "pro-waived",
+      "m3_fixture_account_id": "pro-waived",
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-03",
+        "role": "owner",
+        "demo_code": "DEMO-03-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "WAIVED"
+      }
+    },
+    {
+      "account_id": "ent-active",
+      "account_alias": "ent-active",
+      "m3_fixture_account_id": "ent-active",
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-04",
+        "role": "owner",
+        "demo_code": "DEMO-04-ONLY"
+      },
+      "subscription": {
+        "tier": "Enterprise",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": null,
+        "order_form": "order-ent-r01"
+      }
+    },
+    {
+      "account_id": "pro-missing",
+      "account_alias": "pro-missing",
+      "m3_fixture_account_id": "pro-missing",
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-05",
+        "role": "owner",
+        "demo_code": "DEMO-05-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "unavailable"
+      }
+    },
+    {
+      "account_id": "pro-unknown-rule",
+      "account_alias": "pro-unknown-rule",
+      "m3_fixture_account_id": "pro-unknown-rule",
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-06",
+        "role": "owner",
+        "demo_code": "DEMO-06-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "UNKNOWN",
+        "periods_remaining": 2,
+        "eligible_charge_per_period_usd_cents": 9999
+      }
+    },
+    {
+      "account_id": "pro-rounding",
+      "account_alias": "pro-rounding",
+      "m3_fixture_account_id": "pro-rounding",
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-07",
+        "role": "owner",
+        "demo_code": "DEMO-07-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "FEE20",
+        "periods_remaining": 1,
+        "eligible_charge_per_period_usd_cents": 10003
+      }
+    },
+    {
+      "account_id": "pro-member",
+      "account_alias": "pro-member",
+      "m3_fixture_account_id": null,
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-08",
+        "role": "member",
+        "demo_code": "DEMO-08-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "FEE20",
+        "periods_remaining": 3,
+        "eligible_charge_per_period_usd_cents": 15000
+      }
+    },
+    {
+      "account_id": "pro-inactive",
+      "account_alias": "pro-inactive",
+      "m3_fixture_account_id": null,
+      "workspace_active": false,
+      "identity": {
+        "principal_id": "fixture-person-09",
+        "role": "owner",
+        "demo_code": "DEMO-09-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "FEE20",
+        "periods_remaining": 3,
+        "eligible_charge_per_period_usd_cents": 15000
+      }
+    },
+    {
+      "account_id": "pro-stale",
+      "account_alias": "pro-stale",
+      "m3_fixture_account_id": null,
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-10",
+        "role": "owner",
+        "demo_code": "DEMO-10-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "stale",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "FEE20",
+        "periods_remaining": 3,
+        "eligible_charge_per_period_usd_cents": 15000
+      }
+    },
+    {
+      "account_id": "pro-missing-periods",
+      "account_alias": "pro-missing-periods",
+      "m3_fixture_account_id": null,
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-person-11",
+        "role": "owner",
+        "demo_code": "DEMO-11-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "FEE20",
+        "periods_remaining": null,
+        "eligible_charge_per_period_usd_cents": 15000
+      }
+    }
+  ]
+}

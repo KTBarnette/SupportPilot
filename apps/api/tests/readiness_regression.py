@@ -1,4 +1,5 @@
 """Check reused-volume readiness against disposable PostgreSQL schemas."""
+
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -33,15 +34,17 @@ def run():
                         continue  # vector is already present in the disposable cluster
                     db.execute(filename.read_text())
                     response = Response()
-                    if filename.name.startswith(("002", "003")):
+                    if filename.name.startswith(("002", "003", "004")):
                         assert readiness(response) == {"status": "unavailable"}
                         assert response.status_code == 503
                         assert health() == {"status": "ok"}
-                    elif filename.name.startswith("004"):
+                    elif filename.name.startswith("005"):
                         assert readiness(response) == {"status": "ready"}
                     if filename.name.startswith("002"):
                         db.execute("UPDATE m1_voice_budget SET reservations=1")
-                    assert db.execute("SELECT reservations FROM m1_voice_budget").fetchone() == (1,)
+                    assert db.execute(
+                        "SELECT reservations FROM m1_voice_budget"
+                    ).fetchone() == (1,)
         finally:
             db.execute(f"DROP SCHEMA {schema} CASCADE")
 

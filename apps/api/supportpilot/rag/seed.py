@@ -239,7 +239,7 @@ async def seed(root, mode="offline", key=None):
         for account in pack.accounts:
             await db.execute(
                 """
-                INSERT INTO support_policy_accounts VALUES (%s, %s)
+                INSERT INTO support_policy_accounts(account_id, record) VALUES (%s, %s)
                 ON CONFLICT (account_id) DO UPDATE SET record=excluded.record
             """,
                 (account["account_id"], Jsonb(account)),
