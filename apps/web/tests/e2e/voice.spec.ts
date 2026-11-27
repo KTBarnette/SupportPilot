@@ -31,6 +31,7 @@ type Stimulus = "speech" | "echo";
 type Fixture = {
   setLevel: (signal: Stimulus, level: number) => void;
   tracks: () => string[];
+  renderStops: () => number[];
   deviceChange: () => void;
   trackEnd: () => void;
   setMuted: (muted: boolean) => void;
@@ -39,6 +40,7 @@ type Fixture = {
 async function mockVoice(page: Page, options: { wav?: string; noPlayback?: boolean; duplicate?: boolean; failFirst?: boolean } = {}) {
   await page.addInitScript(() => {
     const tracks: MediaStreamTrack[] = [];
+    const renderStops: number[] = [];
     let speech: GainNode;
     let echo: GainNode;
     let micContext: AudioContext;
@@ -46,6 +48,9 @@ async function mockVoice(page: Page, options: { wav?: string; noPlayback?: boole
     Object.defineProperty(AudioWorkletNode.prototype, "connect", {
       value(this: AudioWorkletNode, destination: AudioNode) {
         const result = connect.call(this, destination);
+        this.port.addEventListener("message", ({ data }) => {
+          if (data.type === "playback_stopped") renderStops.push(data.generation);
+        });
         // Feed the exact rendered output back as a delayed microphone signal.
         const reference = (this.context as AudioContext).createMediaStreamDestination();
         connect.call(this, reference);
@@ -58,6 +63,7 @@ async function mockVoice(page: Page, options: { wav?: string; noPlayback?: boole
     const fixture: Fixture = {
       setLevel: (signal, level) => { (signal === "speech" ? speech : echo).gain.value = level; },
       tracks: () => tracks.map((track) => track.readyState),
+      renderStops: () => [...renderStops],
       deviceChange: () => navigator.mediaDevices.dispatchEvent(new Event("devicechange")),
       trackEnd: () => tracks.at(-1)?.dispatchEvent(new Event("ended")),
       setMuted: (muted) => {
@@ -92,9 +98,14 @@ async function mockVoice(page: Page, options: { wav?: string; noPlayback?: boole
   let closed = 0;
   let starts = 0;
   let commits = 0;
+  let supersede: () => void = () => { throw new Error("No fixture voice connection"); };
   await page.routeWebSocket("**/api/voice", (socket) => {
     let generation = 0;
     socket.send(JSON.stringify({ type: "ready", history }));
+    supersede = () => {
+      socket.send(JSON.stringify({ type: "playback_cancelled", generation }));
+      socket.send(JSON.stringify({ type: "playback", generation, wav: WAV }));
+    };
     socket.onClose(() => { closed++; });
     socket.onMessage((message) => {
       if (message === "start") {
@@ -138,7 +149,7 @@ async function mockVoice(page: Page, options: { wav?: string; noPlayback?: boole
 
   await page.goto("/");
   await page.getByText("Voice diagnostics", { exact: true }).click();
-  return { level, closed: () => closed, starts: () => starts, commits: () => commits, startVoice, converse, status };
+  return { level, closed: () => closed, starts: () => starts, commits: () => commits, startVoice, converse, status, supersede: () => supersede() };
 }
 
 test("three assistant playbacks with speaker leakage produce no false turns", async ({ page }) => {
@@ -266,4 +277,19 @@ test("an answer timeout is actionable and the next turn can recover on the same 
   await expect(status).toHaveText("Speaking");
   await expect(chat.getByRole("listitem")).toHaveCount(3);
   expect(closed()).toBe(0);
+});
+
+test("a shared-turn cancellation stops actual rendering and rejects a late duplicate frame", async ({ page }) => {
+  const { startVoice, converse, status, supersede } = await mockVoice(page);
+  await startVoice();
+  await converse();
+  await expect(status).toHaveText("Speaking");
+  supersede();
+  await expect(status).toHaveText("Playback stopped for a newer turn. Listening.");
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as { voiceFixture: Fixture }).voiceFixture.renderStops(),
+  )).toEqual([1]);
+  await expect(page.getByRole("list", { name: "Conversation" })).toContainText("Synthetic reply");
+  await converse();
+  await expect(status).toHaveText("Speaking");
 });
