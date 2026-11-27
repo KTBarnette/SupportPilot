@@ -1,0 +1,29 @@
+# Integrated engineering and security audit
+
+Baseline `0559bd5` on November 26, 2026. Reviewed the frozen M6 tree separately from the release implementation and replayed the identified invariants against deterministic fixtures. This is an engineering audit by the implementation agent. An independent reviewer still needs to sign off on the release candidate.
+
+## Findings and dispositions
+
+| Severity | Baseline finding | Disposition and regression |
+|---|---|---|
+| High | Reverification to a different workspace revoked pending actions but could retain restricted policy answers in the same cookie’s history and replay journal. | `3d96077` clears prior-workspace conversation data and cancels its live lease under the session lock. It preserves scoped durable receipts. M4-29 verifies the old $90.00 policy text and journal disappear, and only the new workspace’s terms are available. |
+| High for network exposure | The turn route could parse an unbounded JSON body before origin or application validation. | `3d96077` caps mutation bodies at 4 KiB and five seconds before JSON parsing. Tests verify 413 and omission of private fields from validation responses. Identity and confirmation retain a stricter 512-byte limit and reject duplicate JSON fields. |
+| High for network exposure | The M6 loopback profile has anonymous session admission and development cookies. Simply opening it to a public proxy would neither secure the cookie nor protect the spent budget from anonymous requests. | The release profile requires a reviewer access secret before session allocation, exact HTTPS origin and host, a host-bound Secure/HttpOnly cookie, explicit paid opt-in and a configurable ceiling that defaults to zero. Scoped stream caps and the private database are covered by release tests. |
+| High/Critical at image level | Trivy found outdated transitive runtime and database packages in the baseline images. | The app applies upstream Debian security updates and the release database pin moves to the current PostgreSQL 17/pgvector release. See [M7 evidence](M7_EVIDENCE.md) for the rescan and remaining image findings. |
+
+## Control review
+
+| Scope | Reviewed behavior and evidence |
+|---|---|
+| Session authorization | Cookie ownership scopes snapshots, history, retries, diagnostics and WebSocket/SSE. Release admission validates before allocating a new session. Detached browser contexts and foreign confirmations are tested. Workspace change intentionally starts a clean conversation within that browser session. |
+| Prompt and tool arguments | Deterministic allowlisted executor validates legal steps and uses server-derived identity/terms. Retrieved text cannot invoke mutations. Verification and confirmation parse closed JSON contracts. M3 adversarial cases and M4-12–15/30 exercise forged identity, out-of-scope documents and spoken consent. Full live provider-selected planning remains unimplemented. |
+| Confirmation and duplicate actions | Session, verified owner, expiry, subscription/contract version and policy-manifest checks occur under transaction locks. PostgreSQL unique indexes fence duplicate receipts across concurrent sessions. M4-15–20/25/27 and the HTTPS two-tab test cover expiry, duplicate requests, ownership and rollback. |
+| Cross-tab and cancellation | Durable turn ownership invalidates stale work across connections. Browser generations reject late WAV frames. M2/M5 tests cover held synthesis, queued playback, retrieval, tool execution and real worklet acknowledgement. A worker restart can leave a pending turn until a new turn supersedes it or its database lease expires. |
+| Credentials | `.env` is ignored and untracked. Build excludes env files. The release process holds the provider key only as a server runtime variable and validates startup without echoing values. Docker and IaC carry placeholder references. Redacted Git, locked dependency and container scans are recorded separately. |
+| WebSocket and SSE | Exact production Host/Origin validation ignores forwarded host claims. Secure host-only session cookies, no-store API, bounded WebSocket messages, one application voice slot, four active streams per session and 48 per worker. HTTPS smoke verifies cookies, WSS and admission. Production is single replica. Review timeout and proxy behavior again on actual Railway. |
+| Rate and spend | Synthetic verification has a five-attempt window. Session capacity, turn lengths, provider deadlines and the atomic global ledger bound work. Paid production starts disabled. The concurrent reservation test verifies one voice and one chat reservation at a 31-mill isolated ceiling. Review gateway abuse limits before opening to a broad audience. |
+| Migrations and readiness | Health is independent of DB. Readiness checks schema, packaged migration checksums and configured seed model in production. Additive migration SQL is serialized per DB. The fresh database and restart tests refuse modified checksums and preserve existing receipts and budget state. |
+| Resilience and observability | Scoped diagnostics expose prompt profile, duration and counted usage only. Retry is explicit, scoped, idempotent and honors cooldown. Invalid request bodies no longer echo input. M6 fixture verifies redaction, unsupported data, partial drafts and failure recovery. |
+| Runtime and dependencies | Non-root app user, pinned image inputs, no secret build arguments, private database listener, dependency audits and image scan. Residual package findings and independent release sign-off are tracked rather than waived. |
+
+An authenticated reviewer can see their own synthetic conversation until the browser session expires. Locally supplied verification codes in fixtures are test data. Proprietary customer data or genuine identities are outside this release profile.

@@ -92,3 +92,7 @@ See [M5 evidence and the consolidated physical procedure](M5_EVIDENCE.md).
 | RES-02 | The M4 deterministic evaluator and M6 hosted workflow retain tool timeout, retry, cancellation and rollback coverage. | Demonstration evidence for the resilience walkthrough. |
 
 See [M6 evidence](M6_EVIDENCE.md) and the [integrated physical checklist](M5_EVIDENCE.md#integrated-november-27-acceptance-session).
+
+## Release compliance audit
+
+The [release crosswalk](RELEASE_COMPLIANCE.md) records implementation, automated evidence, limitations, pending gates and demonstration steps for every mandatory requirement.

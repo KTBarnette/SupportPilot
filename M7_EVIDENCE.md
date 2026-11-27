@@ -1,0 +1,31 @@
+# M7 offline readiness and November 27 handoff
+
+Release branch `codex/m7-release-readiness` is stacked on M6 `0559bd5`. The baseline audit and guards are in `3d96077`. The production rehearsal implementation is `84466d0`. Runtime hardening is `5ff6d48`. Main `1aabcf1`, draft PR #2 `d9b88be`, and M3–M6 originals are preserved. Railway IaC exists as source configuration. Provisioning, public deployment and submission remain open.
+
+## Evidence and limits
+
+| Check | Result |
+|---|---|
+| Baseline audit | [Security audit](SECURITY_AUDIT.md). Fixed prior workspace history retention, unbounded pre-parse bodies, and network-production admission/configuration gaps. M4-29 tests private answer isolation after workspace switch. |
+| Local production HTTPS | Two Chromium tests passed with a real local TLS connection and disposable private PostgreSQL. They checked reviewer admission, foreign origin rejection, secure cookie and browser headers, WSS handshake, SSE concurrency release, keyboard focus/activation, confirmation accessible name and a single receipt with concurrent tabs. This is targeted accessibility coverage. |
+| Database/restart | Real release bootstrap initialized an empty PostgreSQL volume under the migration lock. A deliberately mismatched checksum made readiness return 503 while liveness returned 200. Restart restored readiness and returned the same receipt. No outstanding actions or reservations were reset. |
+| Spending | Six concurrent attempts selected one $0.03 reservation, then PostgreSQL permitted one $0.001 chat reservation and denied the next under a disposable 31-mill ceiling. Wallet verification took place without provider requests. |
+| Railway | `.railway/railway.ts` typechecked against Railway SDK `3.19.0` with the locked TypeScript toolchain, without connecting to Railway. A real platform plan and smoke remain gated. |
+| Branch rehearsal | `scripts/rehearse-release.sh 84466d0` replayed a simulated M2 squash and remaining commits from `origin/main` in a detached worktree. The result exactly matched the candidate tree. No milestone ref or PR was rewritten. |
+| Full regression | Hosted workflow runs the M1–M7 regression matrix, deterministic policy evaluation, tool scenarios, production TLS and restart, locked dependency audits and redacted Git history scan. [Private branch workflow](https://github.com/KTBarnette/SupportPilot/actions/workflows/ci.yml?query=branch%3Acodex%2Fm7-release-readiness) |
+
+## Container scan
+
+Trivy 0.76.2 scanned both local ARM64 runtime artifacts. Debian patches are applied at build time. The database uses the pinned PostgreSQL 17/pgvector 0.8.7 trixie source and the distro’s `setpriv` to drop privileges at startup, avoiding the outdated packaged Go helper. App runtime remains non-root. Scanned artifacts and JSON reports are under the ignored `artifacts/m7-scan` directory. Container findings are separate from Python and npm audits. [Trivy release](https://github.com/aquasecurity/trivy/releases/tag/v0.76.2) · [pgvector upstream](https://github.com/pgvector/pgvector)
+
+The layered baseline scan reported 72 app and 192 database high/critical findings. Patched runtime filesystem scans reported **44 app** (43 high, one critical scanner label) and **73 database** (72 high, one critical), with no fixes listed for the remaining entries. SQLite and the obsolete Go helper are absent from the final runtime filesystems. Debian records the app's remaining `CVE-2023-45853` entry as non-applicable to the bookworm binary because the affected MiniZip component is absent. The database `CVE-2026-6653` libxml2 remains present with no current stable fix listed by Debian. Scanner severity and reachability are separate. Remaining high entries and the actual target-architecture image need explicit independent disposition before deployment. [Debian MiniZip advisory](https://security-tracker.debian.org/tracker/CVE-2023-45853) · [Debian libxml2 advisory](https://security-tracker.debian.org/tracker/CVE-2026-6653)
+
+## November 27 · shortest safe path
+
+1. Start on the preserved M2 candidate with the [Chrome gate](TEST_PLAN.md#m2-physical-desktop-chrome-retest). Record incremental live chat, bidirectional voice recall, refresh and cancellation. Carry the M7 workspace and request hardening commits forward after approval.
+2. Reconcile the stack after the corresponding acceptance and authorized merges. Run the exact [local release commands](DEPLOYMENT.md#local-production-rehearsal) and hosted CI on the reconciled SHA. Retain stable main and old milestone refs until their reviewed gates are complete. Use the rehearsal command before moving any branch.
+3. Schedule one integrated device session using the [M5 checklist](M5_EVIDENCE.md#integrated-november-27-acceptance-session). Run the $90.00 action in shared chat/voice, check both outputs, device recovery, cross-tab cancellation, receipt refresh and diagnostics. Run the [bounded M3 provider canary](M3_EVIDENCE.md) after authorization. The current planner is deterministic. Complete and verify an approved provider-directed executor before claiming ORCH-01. Live streaming and live embeddings require their own evidence in the documented modes.
+4. Obtain independent engineering/security review and resolve or formally disposition remaining image findings on the actual target architecture. Only then seek explicit authorization for hosting and the reviewed deployment. Railway setup, commands, rollback, local production tests and cost assumptions are in [DEPLOYMENT.md](DEPLOYMENT.md).
+5. Verify the actual public HTTPS path and clean-profile access, record the [6:50 Loom](DEMO_SCRIPT.md), check all three links and request approval for publication and email. [Submission checklist](SUBMISSION.md) · [All mandatory requirements](RELEASE_COMPLIANCE.md)
+
+Paid API use for this work was **$0.00**. The retained ledger remains **$0.268** available. The combined physical planning estimate is **$0.095** and excludes the optional **$0.03** synthesis comparison and remaining provider-directed planner work. Railway Hobby starts at **$5/month** with included usage. The runbook includes a separate one-day resource example and deployment safeguards. Establish an approved combined allocation before operating a second ledger. [Railway pricing](https://docs.railway.com/pricing)
