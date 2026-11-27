@@ -112,7 +112,9 @@ async def main():
         usage = next(step for step in steps if step["type"] == "provider_usage")
         assert usage["input_tokens"] == 100 and usage["output_tokens"] == 20
         assert (
-            usage["estimated_usd"] == "0.000013000" and usage["cost_kind"] == "estimate"
+            usage["estimated_usd"] == "0.000020000"
+            and usage["cost_kind"] == "estimate"
+            and usage["model"] == "gpt-6-luna"
         )
 
         timeout, _ = await admit(first, text="timeout first synthetic case")

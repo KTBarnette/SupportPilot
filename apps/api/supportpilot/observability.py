@@ -6,6 +6,7 @@ import psycopg
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from . import session_store as state
+from .voice_provider import ANSWER_MODEL
 
 router = APIRouter()
 TOOL_NAMES = {
@@ -62,20 +63,25 @@ def token_count(value):
     return value if type(value) is int and 0 <= value <= 1_000_000 else None
 
 
-def usage_fields(counts):
+# Standard uncached input and output, in nano-dollars per token.
+TEXT_RATES = {ANSWER_MODEL: (100, 500), "gpt-5-nano": (50, 400)}
+
+
+def usage_fields(counts, *, model=ANSWER_MODEL):
     input_count = token_count(counts.get("input_tokens"))
     output_count = token_count(counts.get("output_tokens"))
-    if input_count is None or output_count is None:
+    if input_count is None or output_count is None or model not in TEXT_RATES:
         return None
     # Uncached input rate is used for a conservative, reproducible estimate.
-    nanos = input_count * 50 + output_count * 400
+    input_rate, output_rate = TEXT_RATES[model]
+    nanos = input_count * input_rate + output_count * output_rate
     return {
         "input_tokens": input_count,
         "output_tokens": output_count,
         "tokens_kind": "provider_reported",
         "estimated_usd": f"{nanos // 1_000_000_000}.{nanos % 1_000_000_000:09d}",
         "cost_kind": "estimate",
-        "model": "gpt-5-nano",
+        "model": model,
     }
 
 
@@ -104,7 +110,8 @@ def public_step(row, origin):
         )
         step["context_messages"] = min(6, token_count(raw.get("context_messages")) or 0)
     elif kind == "provider_usage":
-        usage = usage_fields(raw)
+        model = raw.get("model")
+        usage = usage_fields(raw, model=model) if isinstance(model, str) else None
         if usage:
             step.update(usage)
     elif kind in {"agent_duration", "voice_metric"}:

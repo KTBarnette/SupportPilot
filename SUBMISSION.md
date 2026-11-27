@@ -2,10 +2,10 @@
 
 The public deployment and Loom URLs are pending authorized actions and verification.
 
-1. Confirm the original wording against the [mandatory crosswalk](RELEASE_COMPLIANCE.md). Resolve provider-directed tool selection, image findings and independent security sign-off before declaring release acceptance.
-2. Complete the consolidated [physical and live procedure](M5_EVIDENCE.md#integrated-november-27-acceptance-session). Record actual device, provider and ledger evidence against exact commits.
-3. Reconcile milestone branches on the approved lineage and preserve original refs. Rerun CI and rebuild both candidate images from a clean checkout.
-4. Obtain authorization for hosting spend, deployment and repository visibility. Follow the [deployment runbook](DEPLOYMENT.md). Verify the actual HTTPS URL in a clean browser with streaming, WSS, permission, playback, recall, sources and a single confirmed receipt.
+1. Confirm the original wording against the [mandatory crosswalk](RELEASE_COMPLIANCE.md). Complete live planner verification, image risk review and independent security sign-off before declaring release acceptance.
+2. Complete the compact [live and physical procedure](MANUAL_ACCEPTANCE.md#live-checks-after-separate-authorization). Record actual device, provider and ledger evidence against exact commits.
+3. Review the closure candidate diff against the verified baseline and preserve original refs. Verify exact-candidate CI and image identities before deployment.
+4. Obtain authorization for hosting spend, deployment and repository visibility. Follow the [reviewer profile and public acceptance checklist](DEPLOYMENT.md#reviewer-profile-and-public-acceptance). Verify the actual HTTPS URL in a clean browser with streaming, WSS, permission, playback, recall, sources and a single confirmed receipt.
 5. Record and review the [6:50 Loom storyboard](DEMO_SCRIPT.md). Verify screen and webcam, duration, audio, reviewer access and credential isolation.
 6. Verify the repository, deployment and recording links with the intended reviewer’s access. Confirm the repo reveals the reviewed commit, current README and placeholder-only environment template. Share the reviewer admission code privately.
 7. After explicit send authorization, confirm the recipient from the original assessment, send the approved note, and retain the three verified links in the evidence.

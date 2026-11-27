@@ -1,6 +1,6 @@
 # SupportPilot manual acceptance runbook
 
-Use desktop Chrome, Docker Desktop with Compose v2.24.4 or later, a working microphone, built-in speakers and AirPods or equivalent headphones. Use a fresh browser profile and synthetic data. Plan 20 minutes for offline acceptance and 30–40 minutes for the authorized live checks, plus initial image downloads. Record `git rev-parse HEAD`, OS and Chrome versions, device and output route, profile, test ID and evidence for every result.
+Use desktop Chrome, Docker Desktop with Compose v2.24.4 or later, a working microphone, built-in speakers and AirPods or equivalent headphones. Use a fresh browser profile and synthetic data. Plan 20 minutes for offline acceptance and 20–25 minutes for the authorized live checks, plus initial image downloads. Record `git rev-parse HEAD`, OS and Chrome versions, device and output route, profile, test ID and evidence for every result.
 
 Start each profile with a fresh project name if you already have its volume. A simulated request remains unique across browser sessions in the same database. The database image now uses Alpine. Keep older Debian PostgreSQL volumes offline and use a logical dump and restore if their synthetic data must be retained. Stop an active profile before starting another on the same port. The commands below assume the repository root.
 
@@ -39,7 +39,7 @@ At [the recovery fixture](http://127.0.0.1:22765), send “browser timeout first
 
 ## Live checks after separate authorization
 
-Use a project key with the required OpenAI entitlements in the ignored root `.env`. Set only `OPENAI_API_KEY` there for these runs. Keep all audio, prompts and account details synthetic. Close the voice toggle after each device pass. The app only accepts loopback traffic for these profiles.
+Use one project key with access to Responses for `gpt-6-luna`, Realtime transcription for `gpt-live-transcribe`, and embeddings for `text-embedding-3-small` in the ignored root `.env`. Set only `OPENAI_API_KEY` there for these runs. Keep all audio, prompts and account details synthetic. Close the voice toggle after each device pass. The app only accepts loopback traffic for these profiles.
 
 Create a temporary local Compose override for the selected profile. This keeps all key values out of the command and writes only environment variable references.
 
@@ -65,7 +65,7 @@ live_compose() {
 ### Live chat and SSE
 
 ```sh
-export ACCEPT_PROFILE=chat ACCEPT_MILLS=4 ACCEPT_CHAT=1 ACCEPT_VOICE=0 ACCEPT_RAG= ACCEPT_TOOLS=
+export ACCEPT_PROFILE=chat ACCEPT_MILLS=2 ACCEPT_CHAT=1 ACCEPT_VOICE=0 ACCEPT_RAG= ACCEPT_TOOLS=
 live_compose up --build --wait --wait-timeout 90
 ```
 
@@ -74,24 +74,23 @@ At [the local app](http://127.0.0.1:8765), send “Give me six distinct examples
 ### Live voice, shared memory and provider tool selection
 
 ```sh
-export ACCEPT_PROFILE=voice ACCEPT_MILLS=108 ACCEPT_CHAT=0 ACCEPT_VOICE=1 ACCEPT_RAG=offline ACCEPT_TOOLS=provider
+export ACCEPT_PROFILE=voice ACCEPT_MILLS=72 ACCEPT_CHAT=0 ACCEPT_VOICE=1 ACCEPT_RAG=offline ACCEPT_TOOLS=provider
 live_compose up --build --wait --wait-timeout 90
 live_compose exec -T app /app/.venv/bin/python -m supportpilot.rag.seed --input /app/fixtures/m3
 ```
 
 | ID | Procedure | PASS |
 |---|---|---|
-| L1 | Verify `pro-fee` first. In chat send “What fee applies if I upgrade to Enterprise?” Then send “Can I upgrade my plan to Enterprise?” | Diagnostics show six planner choices per quote. Agreement leads the two account reads for the fee prompt and subscription leads for the plan prompt. Both have identity first, both policy checks and quote preparation. Both quotes show $90.00, three citations and no automatic receipt. Capture each tool order and usage. An identical order leaves the live choice check open. |
-| L2 | Cancel the pending quote using its control. In chat send “Remember my fictional reference is amber.” Toggle voice, grant mic access, and say “What is my fictional reference?” Then say “Remember my fictional reference is cobalt.” | Live waveform responds to voice, partial captions settle to one transcript per turn, and audio audibly says amber. Return to chat, send “What is my fictional reference?” and check for cobalt. |
-| L3 | While voice reads the answer to “What early termination fee applies under my verified contract?”, speak “How many days do I have to request an invoice correction?” Repeat on headphones. In a second tab of the same profile, send the invoice question while the first tab speaks. | Old audio stops promptly at audible interruption, only the active turn publishes, and a later response plays cleanly. Capture audible timing and the separate Worklet render-stop time. |
-| L4 | Using the existing voice connection, say “Can I move to Enterprise, and what fee applies?” Say “Yes” and then use **Confirm simulated request**. | The shared agent produces the same grounded $90.00 quote and journaled planner choices from a final transcript. Speech alone creates no receipt. The confirmation button creates one receipt that persists in chat and after refresh. |
+| L1 | Verify `pro-fee`. In chat send “What fee applies if I upgrade to Enterprise?” Cancel the quote with **Cancel quote**. In chat send “Remember my fictional reference is amber.” | The fee quote has six planner choices, identity first and agreement before subscription. Both policy checks precede quote preparation. The quote shows $90.00 and three citations. Check usage and elapsed time. No receipt is created. |
+| L2 | On speakers, start voice. Say “What is my fictional reference?” and listen for amber. Say “What early termination fee applies under my verified contract?” Interrupt its playback with “Can I upgrade my plan to Enterprise?” | The waveform responds, partial captions resolve once per turn, and the old playback stops audibly. The voice quote is $90.00. The planner trace places subscription before agreement. Say “Yes” and verify there is no receipt. Use **Confirm simulated request** once, then stop voice and retrieve the same single receipt after refresh with “What is my upgrade receipt?” |
+| L3 | On headphones start one new voice connection. Say “How many days do I have to request an invoice correction?” and interrupt the answer with “Remember my fictional reference is cobalt.” Close voice and send “What is my fictional reference?” in chat. | Audible playback stops promptly and the newer turn completes. Record audible interruption separately from the Worklet render-stop time. Chat recalls cobalt. |
 
-The 108-mill voice cap covers three voice connections and all three planner quotes. Record coverage by test ID if approval covers a smaller scope. If permission is denied, reset Microphone in Chrome site settings, select the desired input/output and retry within the cap. If the planner stops or times out, capture its safe reason and confirm no receipt. Retry only within the approved budget. Run `live_compose down` before switching profiles.
+Run L2 and L3 with a prepared script. The maximum connection length is 75 seconds. The 72-mill cap covers two voice connections and two six-selection quotes. If permission is denied, use Chrome site settings to reset Microphone and select the intended device. If the planner stops or times out, capture its safe reason and confirm there is no new receipt. Pause for authorization if recovery needs more reservations. Run `live_compose down` after this profile.
 
 ### Live embedding canary
 
 ```sh
-export ACCEPT_PROFILE=rag ACCEPT_MILLS=6 ACCEPT_CHAT=1 ACCEPT_VOICE=0 ACCEPT_RAG=live ACCEPT_TOOLS=
+export ACCEPT_PROFILE=rag ACCEPT_MILLS=3 ACCEPT_CHAT=1 ACCEPT_VOICE=0 ACCEPT_RAG=live ACCEPT_TOOLS=
 live_compose up --build --wait --wait-timeout 90
 live_compose exec -T app /app/.venv/bin/python -m supportpilot.rag.seed --live
 ```
@@ -100,7 +99,7 @@ Run O1 and the weather prompt in O2. PASS requires the current cited invoice win
 
 ### Cost and evidence
 
-The offline budget is $0.00. The proposed live application reservation is **$0.112** with two planner quotes, or **$0.118** for all three, including the $0.004 chat and $0.006 RAG profiles. Each planner selection reserves $0.001, with six selections per quote. A voice connection reserves $0.030. These ceilings count app reservations, and final provider charges depend on audio minutes and token usage. As a planning estimate, three transcription minutes at $0.017/minute, 24,000 Responses input tokens at $0.05/million, 5,000 output tokens at $0.40/million and 20,000 embedding tokens at $0.02/million total approximately $0.055. The reservation ledger does not enforce the provider invoice amount. [Transcription pricing](https://developers.openai.com/api/docs/models/gpt-live-transcribe) · [Responses model pricing](https://developers.openai.com/api/docs/models/gpt-5-nano) · [Embedding pricing](https://developers.openai.com/api/docs/models/text-embedding-3-small)
+The offline budget is $0.00. The live suite reserves up to **$0.077** across separate disposable profiles. This covers two chat attempts, two voice connections, two planner quotes and three RAG reservations. For an illustrative invoice, 2.5 minutes at $0.017/minute, 16,000 Responses input tokens at $0.10/million, 4,000 output tokens at $0.50/million and 20,000 embedding tokens at $0.02/million total approximately **$0.047**. The approved project billing limit and the app reservation ledger are separate controls. [Transcription pricing](https://developers.openai.com/api/docs/models/gpt-live-transcribe) · [Responses model pricing](https://developers.openai.com/api/docs/models/gpt-6-luna) · [Embedding pricing](https://developers.openai.com/api/docs/models/text-embedding-3-small)
 
 ```sh
 live_compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U supportpilot_local -d supportpilot -c 'SELECT reservations,chat_reservations,policy_seed_reservations FROM m1_voice_budget WHERE singleton;'

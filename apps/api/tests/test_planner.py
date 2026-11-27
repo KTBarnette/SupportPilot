@@ -51,6 +51,8 @@ def test_responses_wire_exposes_only_legal_functions_and_structured_context():
     def send(request):
         body = json.loads(request.content)
         assert "api.openai.com" == request.url.host
+        assert body["model"] == "gpt-6-luna"
+        assert body["reasoning"] == {"effort": "none"}
         assert json.loads(body["input"]) == {
             "request_focus": "agreement",
             "completed_checks": [{"tool": "verify_identity"}],

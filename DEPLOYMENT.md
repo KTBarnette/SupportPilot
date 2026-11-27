@@ -55,6 +55,27 @@ The TypeScript IaC defines one app, one private PostgreSQL 17 service with pgvec
    Keep the database private. Verify `/api/health` and `/api/ready` against the actual URL. The app connects to Postgres using password authentication over Railway’s isolated network. It applies packaged SQL in order under an advisory lock and checks immutable checksums on subsequent starts. The default profile seeds approved offline policies at boot. Live embeddings require the separately authorized seed procedure. Readiness includes the catalog associated with the selected embedding mode.
 4. Observe deployment result, logs and reservation delta. From a fresh browser, verify access denial, reviewer admission, same-origin cookies, SSE, WSS, citation, receipt and the authorized device/provider checks. Preserve dated evidence. The public URL and exact Railway edge behavior remain validation gates until observed.
 
+### Reviewer profile and public acceptance
+
+Keep the checked-in Railway IaC as the zero-spend bootstrap. After approval for provider use, set the following app variables directly in the approved Railway environment. Retain the exact canonical HTTPS origin and share the admission code through an approved private channel. Record the effective configuration with secret values omitted. Review the plan before any future IaC apply because its bootstrap values disable the paid profile.
+
+| Variable | Reviewer value |
+|---|---|
+| `SUPPORTPILOT_RAG_MODE` | `offline`, with approved synthetic policies and pgvector |
+| `SUPPORTPILOT_TOOLS` | `provider`, for the bounded Responses planner |
+| `SUPPORTPILOT_LIVE_VOICE` | `1`, for microphone transcription |
+| `SUPPORTPILOT_LIVE_CHAT` | `0`. Use the separate local streaming profile for provider-generated text deltas. Grounded published replies and tool progress use SSE in the reviewer profile. |
+| `SUPPORTPILOT_ALLOW_PAID` | `1` only for the approved reviewer window |
+| `SUPPORTPILOT_RESERVATION_LIMIT_MILLS` | Approved positive integer up to 900, sized for the reviewer window. One connection plus a full quote reserves up to 36 mills. Include the pre-submission public smoke in the allocation. |
+| `OPENAI_API_KEY` | Server-only project secret with Responses and Realtime transcription access. |
+
+In the authorized deployment window, record the actual HTTPS URL, full commit SHA, both image identities and each result.
+
+1. From a fresh Chrome profile, load the URL and check 200 from `/api/health` and `/api/ready`. Verify the app uses trusted TLS, PostgreSQL has no public endpoint, and an unauthenticated or cross-origin session is denied.
+2. Enter the admission code privately. Check a Secure, HttpOnly, host-only cookie. Ask the invoice question from O1 and verify the cited policy and SSE progress. Ask for a private fee before verification and check escalation.
+3. Verify the agreed synthetic account. Observe actual provider tool choices, the cited quote and live progress. Verify voice waveform, partial and final transcript, audible interruption and playback recovery through WSS. Confirm explicitly once, refresh and check the same receipt. Use an alternate synthetic account for the preflight if preserving the flagship receipt for the recording.
+4. Check diagnostics contain scoped timings and safe model usage. Record ledger delta, device and browser, expected versus observed behavior and any failed item. Verify access in a clean profile with the intended reviewer permissions.
+
 ### Validate IaC types without a Railway account
 
 With frontend dependencies installed, typecheck the file against the public Railway SDK types. This uses a temporary npm directory and does not contact a Railway project.
