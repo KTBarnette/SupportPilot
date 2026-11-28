@@ -97,7 +97,9 @@ class PostgresPolicy:
         async with connect() as db:
             return await account_for(db, token)
 
-    async def search(self, *, question, intent, account, policy_date, mode, key):
+    async def search(
+        self, *, question, intent, account, policy_date, mode, key, report_usage=None
+    ):
         model = model_name(mode)
         async with connect() as db:
             if not await model_is_ready(db, model):
@@ -105,7 +107,7 @@ class PostgresPolicy:
                     "Policy catalog is not seeded for this adapter."
                 )
         query = f"{intent.topic} {question}"
-        (vector,) = await embed([query], mode=mode, key=key)
+        (vector,) = await embed([query], mode=mode, key=key, report_usage=report_usage)
         async with connect() as db:
             await db.execute("SELECT pg_advisory_xact_lock_shared(876503)")
             if not await model_is_ready(db, model):
