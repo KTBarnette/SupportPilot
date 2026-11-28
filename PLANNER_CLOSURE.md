@@ -16,7 +16,9 @@ The old planner parsed its decision before extracting usage, so handled stop and
 
 The wire contract was checked against the public Responses function-calling, Realtime completion and embeddings references using HTTPX 0.29.0 and websockets 16.1.1 from the lockfile. The estimation rates are the published uncached Responses prices and standard embedding and transcription prices at the time of review. [Function calling](https://developers.openai.com/api/docs/guides/function-calling) · [Realtime completion usage](https://developers.openai.com/api/reference/resources/realtime/server-events#conversation.item.input_audio_transcription.completed) · [Embedding usage](https://developers.openai.com/api/reference/resources/embeddings/methods/create) · [Luna pricing](https://developers.openai.com/api/docs/models/gpt-6-luna) · [Transcription pricing](https://developers.openai.com/api/docs/models/gpt-live-transcribe) · [Embedding pricing](https://developers.openai.com/api/docs/models/text-embedding-3-small)
 
-## Bounded live retest — review before running
+## Bounded live retest procedure
+
+Both cases passed on the corrected candidate. See the [release gate](RELEASE_GATE.md) for the outcome and next action.
 
 Use a fresh local Compose project and the reviewed branch commit. Keep the original live database and offline app. The two quotes below require **two reservations each**, for a four-mill project cap. The suite has 10 planner mills available. If both quotes complete, the suite advances from 100 to 104 of 110 mills. The remaining six mills stay unallocated to this retest. A stopped or invalid selection still consumes its reservation. Run each prompt once. Stop if a case fails, preserve the evidence and seek review before another paid attempt.
 
@@ -70,4 +72,4 @@ The Mac Studio run used CPython 3.13.13, Playwright 1.65.1 with its pinned Chrom
 
 The existing offline instance retained port 20765. The M4 test profile used an isolated local port adapter on 30765. The M7 recovery script used a local project-name override so its checksum test was confined to the disposable test database. Logs are in the worktree's ignored `artifacts/planner-closure/`.
 
-The branch is ready for engineering review and a separately authorized live retest. Deployment readiness remains open until the two live planner cases and corrected telemetry are observed, and the independent final image review and authorized hosted HTTPS acceptance are complete.
+The subsequent live planner cases and remaining release gates are recorded in [the release gate](RELEASE_GATE.md).

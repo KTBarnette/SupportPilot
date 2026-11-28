@@ -4,7 +4,7 @@ SupportPilot is a fictional B2B support assistant with a shared chat and voice c
 
 ## Run locally
 
-Install Docker with Compose support. Start the default app and PostgreSQL on loopback. The default starts without provider configuration.
+Install Docker with Compose support. On macOS, start Docker Desktop and clone outside Documents if Docker stalls while requesting access for migration bind mounts. Start the default app and PostgreSQL on loopback. The default starts without provider configuration.
 
 ```sh
 docker compose --env-file /dev/null up --build --wait

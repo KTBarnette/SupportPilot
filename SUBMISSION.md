@@ -1,8 +1,8 @@
 # Candidate submission checklist
 
-The public deployment and Loom URLs are pending authorized actions and verification.
+The public deployment and Loom URLs are pending authorized actions and verification. Use the [release gate](RELEASE_GATE.md) to carry forward completed evidence.
 
-1. Confirm the original wording against the [mandatory crosswalk](RELEASE_COMPLIANCE.md). Complete live planner verification, image risk review and independent security sign-off before declaring release acceptance.
+1. Confirm the original wording against the [mandatory crosswalk](RELEASE_COMPLIANCE.md). Carry forward the completed live planner evidence. Complete image risk review and independent security sign-off before declaring release acceptance.
 2. Complete the compact [live and physical procedure](MANUAL_ACCEPTANCE.md#live-checks-after-separate-authorization). Record actual device, provider and ledger evidence against exact commits.
 3. Review the closure candidate diff against the verified baseline and preserve original refs. Verify exact-candidate CI and image identities before deployment.
 4. Obtain authorization for hosting spend, deployment and repository visibility. Follow the [reviewer profile and public acceptance checklist](DEPLOYMENT.md#reviewer-profile-and-public-acceptance). Verify the actual HTTPS URL in a clean browser with streaming, WSS, permission, playback, recall, sources and a single confirmed receipt.
