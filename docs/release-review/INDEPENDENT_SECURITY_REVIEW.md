@@ -1,6 +1,6 @@
 # Independent final-image review packet
 
-**Pending independent disposition.** This is the implementation-side evidence for `b1afba8ba12f463d01f1db1c0d87fcfba78377b3`. Review the images and Railway target before allowing reviewer traffic. Treat local OCI image IDs and future Railway image digests as distinct identifiers.
+**Historical implementation-side packet.** The later [independent disposition](FINAL_SECURITY_DISPOSITION.md) records the conditional decision and mandatory deployment checks. This is the implementation-side evidence for `b1afba8ba12f463d01f1db1c0d87fcfba78377b3`. Review the images and Railway target before allowing reviewer traffic. Treat local OCI image IDs and future Railway image digests as distinct identifiers.
 
 ## Image evidence
 
@@ -36,4 +36,4 @@ Network-disabled container probes confirmed UID 10001 and cleared mount bits on 
 3. Review the planner contract: strict allowlist, model choices restricted to independent reads, workspace and evidence fencing, explicit scoped confirmation, transaction idempotency, and paid admission through the ledger.
 4. Record reviewer, date, exact digests, per-finding disposition and any required remediation. Make an explicit recommendation to proceed or hold. Sustained reviewer use and provider activation require approval for their budget and access window.
 
-Reviewer, decision and deployment digests are pending.
+The independent decision is recorded separately. Deployed Railway digests are pending.

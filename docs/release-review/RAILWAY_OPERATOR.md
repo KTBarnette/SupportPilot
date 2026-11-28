@@ -1,10 +1,10 @@
 # Railway operator handoff
 
-**Authorization gate is closed.** The source candidate for review is `b1afba8ba12f463d01f1db1c0d87fcfba78377b3`. The existing `.railway/railway.ts` passes SDK 3.19.0 typechecking and declares a one-replica app, a private one-replica PostgreSQL 17/pgvector service, a 512 MB volume and `/api/ready` health checking. The checked-in configuration starts with zero provider spend. [Deployment baseline](../../DEPLOYMENT.md) · [Railway IaC](https://docs.railway.com/infrastructure-as-code/reference)
+**Staging is on hold pending Railway login, target confirmation and infrastructure approval.** Follow the [controlled staging gate](STAGING_GATE_AND_HOSTED_ACCEPTANCE.md) and the [independent disposition](FINAL_SECURITY_DISPOSITION.md). The source candidate for review is `b1afba8ba12f463d01f1db1c0d87fcfba78377b3`. The existing `.railway/railway.ts` passes SDK 3.19.0 typechecking and declares a one-replica app, a private one-replica PostgreSQL 17/pgvector service, a 512 MB volume and `/api/ready` health checking. The checked-in configuration starts with zero provider spend. [Deployment baseline](../../DEPLOYMENT.md) · [Railway IaC](https://docs.railway.com/infrastructure-as-code/reference)
 
 ## Before obtaining approval
 
-Obtain independent image disposition. Identify the exact existing Railway project and target environment or seek provisioning approval. Record the approved host, reviewer-access plan, hosting exposure window and compute allowance. Paid reviewer functionality needs separate approval using an explicit limit. Remaining local suite reservations cannot be transferred to a new Railway ledger.
+Sign in to the existing Railway account with the pinned CLI, then identify the exact workspace, project and staging environment and verify the subscription and usage. Obtain operator approval for the target and spend window. Record the approved host, reviewer-access plan, hosting exposure window and compute allowance. Paid reviewer functionality needs separate approval using an explicit limit. Remaining local suite reservations cannot be transferred to a new Railway ledger.
 
 ## After explicit approval
 
@@ -38,7 +38,7 @@ Obtain independent image disposition. Identify the exact existing Railway projec
    rail deployment list --service postgres --environment "$RAILWAY_ENVIRONMENT_ID"
    ```
 
-3. In **app → Settings → Networking**, generate or attach the approved app-only domain. Set `SUPPORTPILOT_ORIGIN` to its exact `https://` origin with no trailing slash. Keep PostgreSQL on private DNS. If the dashboard needs a running service to generate the domain, upload first with the temporary origin and keep browser admission closed until the approved origin is set and the app restarted. Verify Dockerfile selection in the build records and record both resulting image digests.
+3. Upload the app privately with the temporary origin and paid providers disabled. Keep PostgreSQL on private DNS. Configure the approved restricted edge before attaching the reviewer host. Block direct origin access, verify per-source rate and simultaneous connection limits, then set `SUPPORTPILOT_ORIGIN` to the exact approved `https://` origin. Verify Dockerfile selection in the build records and record both resulting image digests.
 
    ```sh
    rail up --service app --environment "$RAILWAY_ENVIRONMENT_ID" --detach

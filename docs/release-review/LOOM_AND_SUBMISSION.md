@@ -17,7 +17,7 @@ A single approved voice connection lasts at most 75 seconds. Prepare the device 
 
 ## Submission checklist
 
-- [ ] Record independent security disposition and actual Railway digests. Record the owner-approved hosting and provider window.
+- [ ] Carry forward the CONDITIONAL GO disposition. Record the actual Railway digests, verified controls and owner-approved hosting and provider window.
 - [ ] Record clean-browser public HTTPS, WSS, waveform, captions, speakers interruption, recovery, cross-modal recall, tool progress, one receipt, and ledger deltas against the deployed SHA. Record approved limits without secret values.
 - [ ] Carry forward the independent Mac Studio README walkthrough at `bbf468c`. The repository should expose the pinned candidate, README, and placeholder-only `.env.example` to the intended reviewer under approved access.
 - [ ] Watch the full Loom in a fresh profile. Verify 5–8 minutes, webcam, screen, intelligible audio, timing, synthetic data and no credentials. Check reviewer playback rights.
