@@ -83,6 +83,8 @@ class FakeSessions:
 
 
 class FakeSocket:
+    transcription_usage = None
+
     def __init__(self):
         self.queue, self.events = anyio.create_memory_object_stream(10)
         self.count = 0
@@ -110,6 +112,7 @@ class FakeSocket:
                     **item,
                     "type": voice.TRANSCRIPT_EVENT + "completed",
                     "transcript": "synthetic test",
+                    "usage": self.transcription_usage,
                 }
             )
             await self.queue.send(
@@ -413,7 +416,9 @@ def test_shortened_answer_keeps_text_and_playback(client, monkeypatch):
 
 
 @pytest.mark.parametrize("queued", [False, True])
-def test_same_session_new_turn_retires_committed_voice_playback(client, monkeypatch, queued):
+def test_same_session_new_turn_retires_committed_voice_playback(
+    client, monkeypatch, queued
+):
     monkeypatch.setattr(voice, "reserve_voice", allowed)
     monkeypatch.setattr(voice, "OpenAIVoice", FakeProvider)
 
@@ -441,7 +446,9 @@ def test_same_session_new_turn_retires_committed_voice_playback(client, monkeypa
 
         connection = voice.VoiceConnection(Browser(), None, FakeProvider(None), token)
         connection.generation = 1
-        task = asyncio.create_task(connection.generate(1, turn, [{"role": "user", "content": "test"}]))
+        task = asyncio.create_task(
+            connection.generate(1, turn, [{"role": "user", "content": "test"}])
+        )
         try:
             async with asyncio.timeout(3):
                 assert await emitted.get() == "answer_request"
@@ -466,3 +473,63 @@ def test_same_session_new_turn_retires_committed_voice_playback(client, monkeypa
                     await asyncio.gather(pending, return_exceptions=True)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("raw_usage", "expected"),
+    [
+        (
+            {"type": "duration", "seconds": 3},
+            {"audio_seconds": 3, "estimated_usd": "0.000850000"},
+        ),
+        (
+            {"type": "tokens", "input_tokens": 8, "output_tokens": 2},
+            {"input_tokens": 8, "output_tokens": 2},
+        ),
+        (None, {"usage_status": "unavailable"}),
+    ],
+)
+def test_transcription_usage_is_recorded_once_for_early_and_duplicate_finals(
+    client,
+    monkeypatch,
+    raw_usage,
+    expected,
+):
+    seen = []
+
+    class SocketWithUsage(FakeSocket):
+        transcription_usage = raw_usage
+
+    class ProviderWithUsage(FakeProvider):
+        def __init__(self, _key):
+            self.socket = SocketWithUsage()
+
+    async def capture(token, turn_id, kind, payload):
+        if kind == "provider_usage":
+            seen.append(payload)
+        return voice.state.store.turns.get(token) == turn_id
+
+    monkeypatch.setattr(voice.state.store, "progress", capture)
+    monkeypatch.setattr(voice, "reserve_voice", allowed)
+    monkeypatch.setattr(voice, "OpenAIVoice", ProviderWithUsage)
+    assert client.post("/api/sessions").status_code == 200
+    with client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        socket.send_text("start")
+        socket.send_bytes(AUDIO)
+        socket.send_bytes(AUDIO)
+        socket.send_text("commit")
+        assert socket.receive_json()["type"] == "partial"
+        assert socket.receive_json()["type"] == "partial"
+        assert socket.receive_json()["type"] == "final"
+        assert socket.receive_json()["type"] == "answer_request"
+        assert socket.receive_json()["type"] == "answer"
+        assert socket.receive_json()["type"] == "playback"
+        assert len(seen) == 1
+        assert seen[0]["model"] == "gpt-live-transcribe"
+        assert seen[0]["usage_source"] == "transcription"
+        assert expected.items() <= seen[0].items()
+        if "estimated_usd" not in expected:
+            assert "estimated_usd" not in seen[0]
+        socket.close()
+        assert socket.receive()["type"] == "websocket.close"

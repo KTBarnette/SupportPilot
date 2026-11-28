@@ -13,12 +13,13 @@ MAX_RESPONSE_BYTES = 24_000
 MAX_STEPS = 6
 MAX_OUTPUT_TOKENS = 192
 INSTRUCTIONS = (
-    "Select exactly one of the supplied tools for this fictional support request. "
-    "Use only authorized choices, the normalized request focus and the supplied "
-    "redacted results. Read the agreement first when the customer emphasizes fees. "
-    "Read the subscription first when the customer emphasizes their plan. "
-    "If the intent or evidence is insufficient, choose stop_review. "
-    "Tool selection never records a change, verifies a credential, or confirms an action."
+    "Choose the next evidence check for an authorized fictional Enterprise upgrade estimate. "
+    "All supplied choices are eligible, and the server will run the remaining required checks "
+    "before preparing a quote. Checks absent from completed_checks are pending, not failed. "
+    "Use the request focus to prioritize the next check: favor the agreement for fee questions "
+    "and the subscription for plan questions. When choosing between policy topics, start with "
+    "the evidence most relevant to the request focus. Select one supplied tool. "
+    "The server owns authorization, evidence validation, escalation and confirmation."
 )
 DESCRIPTIONS = {
     "verify_identity": "Check the status of the existing server-verified identity.",
@@ -26,13 +27,13 @@ DESCRIPTIONS = {
     "get_contract": "Look up the current verified agreement.",
     "retrieve_policy": "Check the approved policy for the specified topic.",
     "prepare_upgrade": "Prepare an estimate for review, without executing or confirming a change.",
-    "stop_review": "End the workflow and hand the request to support.",
 }
 
 
 class PlannerFailure(Exception):
     def __init__(self, reason):
         self.reason = reason
+        self.usage = None
 
 
 def unique_json(pairs):
@@ -46,7 +47,6 @@ def definitions(legal):
     names = defaultdict(list)
     for name, topic in legal:
         names[name].append(topic)
-    names["stop_review"] = [None]
     return [
         {
             "type": "function",
@@ -98,8 +98,6 @@ def decision(payload, legal):
         raise PlannerFailure("planner_invalid")
     else:
         topic = None
-    if name == "stop_review":
-        raise PlannerFailure("planner_stopped")
     if (name, topic) not in legal:
         raise PlannerFailure("planner_invalid")
     return name, topic
@@ -116,6 +114,7 @@ class ResponsesPlanner:
             "instructions": INSTRUCTIONS,
             "input": json.dumps(
                 {
+                    "request_kind": "enterprise_upgrade_estimate",
                     "request_focus": focus,
                     "completed_checks": completed,
                 },
@@ -154,4 +153,10 @@ class ResponsesPlanner:
             raise PlannerFailure("planner_unavailable") from None
         except (ValueError, RecursionError):
             raise PlannerFailure("planner_invalid") from None
-        return decision(payload, legal), usage_fields(usage_counts(payload))
+        counts = usage_counts(payload) if isinstance(payload, dict) else {}
+        usage = usage_fields(counts, source="planner")
+        try:
+            return decision(payload, legal), usage
+        except PlannerFailure as exc:
+            exc.usage = usage
+            raise

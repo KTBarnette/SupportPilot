@@ -24,6 +24,7 @@ def response(name="get_contract", arguments="{}", other=()):
     "payload",
     [
         response("create_upgrade_request"),
+        response("stop_review"),
         response("get_subscription"),
         response("get_contract", '{"workspace":"unverified"}'),
         response("retrieve_policy", '{"topic":"upgrade"}'),
@@ -54,13 +55,14 @@ def test_responses_wire_exposes_only_legal_functions_and_structured_context():
         assert body["model"] == "gpt-6-luna"
         assert body["reasoning"] == {"effort": "none"}
         assert json.loads(body["input"]) == {
+            "request_kind": "enterprise_upgrade_estimate",
             "request_focus": "agreement",
             "completed_checks": [{"tool": "verify_identity"}],
         }
         assert body["store"] is False and body["parallel_tool_calls"] is False
         assert body["tool_choice"] == "required"
         tools = {tool["name"]: tool for tool in body["tools"]}
-        assert set(tools) == {"get_contract", "retrieve_policy", "stop_review"}
+        assert set(tools) == {"get_contract", "retrieve_policy"}
         assert all(
             tool["strict"] and tool["parameters"]["additionalProperties"] is False
             for tool in tools.values()
@@ -108,3 +110,34 @@ def test_no_retry_on_provider_failure(failure):
     with pytest.raises(PlannerFailure):
         asyncio.run(planner.choose(legal=LEGAL, focus="upgrade", completed=[]))
     assert len(requests) == 1
+
+
+def test_rejected_selection_preserves_provider_usage():
+    planner = ResponsesPlanner(
+        "synthetic-provider-auth",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json=response("stop_review"))
+        ),
+    )
+    with pytest.raises(PlannerFailure, match="planner_invalid") as failure:
+        asyncio.run(planner.choose(legal=LEGAL, focus="upgrade", completed=[]))
+    assert failure.value.usage["input_tokens"] == 123
+    assert failure.value.usage["output_tokens"] == 15
+
+
+def test_missing_provider_usage_is_explicit():
+    payload = response()
+    del payload["usage"]
+    planner = ResponsesPlanner(
+        "synthetic-provider-auth",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload)),
+    )
+    chosen, usage = asyncio.run(
+        planner.choose(legal=LEGAL, focus="upgrade", completed=[])
+    )
+    assert chosen == ("get_contract", None)
+    assert usage == {
+        "model": "gpt-6-luna",
+        "usage_source": "planner",
+        "usage_status": "unavailable",
+    }

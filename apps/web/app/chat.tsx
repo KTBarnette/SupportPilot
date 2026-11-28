@@ -18,7 +18,7 @@ type TurnEvent = {
   modality: Active["modality"];
   timestamp?: string;
   type: "started" | "message" | "delta" | "completed" | "failed" | "cancelled"
-    | "retrieval_started" | "evidence_checked" | "policy_result" | "tool_started" | "tool_retrying"
+    | "retrieval_started" | "evidence_checked" | "policy_result" | "planner_started" | "planner_failed" | "tool_started" | "tool_retrying"
     | "tool_result" | "tool_failed" | "confirmation_required" | "confirmation_cancelled" | "action_recorded" | "voice_metric" | "workspace_changed";
   payload: { role?: Message["role"]; content?: string; citations?: Citation[]; text?: string; message?: string; tool?: string; confirmation_id?: string; expires_at?: string; snapshot?: Quote; receipt?: Receipt; stage?: string; elapsed_ms?: number; source?: string; retryable?: boolean; retry_seconds?: number };
 };
@@ -32,6 +32,8 @@ const progressLabels: Record<string, string> = {
 function activityLabel(type: string, tool?: string | null) {
   if (type === "retrieval_started") return "Finding applicable policy";
   if (type === "evidence_checked") return "Checking policy evidence";
+  if (type === "planner_started") return "Selecting next tool";
+  if (type === "planner_failed") return "Tool planner stopped";
   return `${toolLabels[tool ?? ""] ?? "Support tool"} ${progressLabels[type] ?? ""}`.trim();
 }
 const voiceMetricLabels: Record<string, string> = {
@@ -102,7 +104,7 @@ export default function Chat() {
       setRetry(snapshot.retry ?? null);
       const activity = snapshot.activity ? activityLabel(snapshot.activity.type, snapshot.activity.tool) : "";
       setVoiceActivity(snapshot.active?.modality === "voice" ? activity : "");
-      setToolStatus(snapshot.activity?.type.startsWith("tool_") ? activity : "");
+      setToolStatus(snapshot.activity?.type.startsWith("tool_") || snapshot.activity?.type.startsWith("planner_") ? activity : "");
       return snapshot;
     };
     const task = load().catch(() => {
@@ -149,7 +151,8 @@ export default function Chat() {
         const status = activityLabel(type);
         if (modality === "chat") setTurnStatus(status);
         else setVoiceActivity(status);
-      } else if (type === "tool_started" || type === "tool_retrying" || type === "tool_result" || type === "tool_failed") {
+      } else if (type === "planner_started" || type === "planner_failed" ||
+                 type === "tool_started" || type === "tool_retrying" || type === "tool_result" || type === "tool_failed") {
         const status = activityLabel(type, payload.tool);
         setToolStatus(status);
         if (modality === "voice") setVoiceActivity(status);

@@ -243,7 +243,8 @@ class PostgresSessions:
                 db,
                 """SELECT type,payload->>'tool' AS tool FROM support_events
                     WHERE session_id=%s AND turn_id=%s AND type IN (
-                        'retrieval_started', 'evidence_checked', 'tool_started', 'tool_retrying',
+                        'retrieval_started', 'evidence_checked', 'planner_started', 'planner_failed',
+                        'tool_started', 'tool_retrying',
                         'tool_result', 'tool_failed'
                     ) ORDER BY sequence DESC LIMIT 1""",
                 (token, turn["id"]),
