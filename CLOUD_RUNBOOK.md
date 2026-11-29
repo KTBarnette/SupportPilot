@@ -145,3 +145,28 @@ Validate running image IDs against approved IDs. Require no published ports, DB 
 ## Independent AWS fallback
 
 After the OCI capacity timebox, use **AWS Billing and Cost Management → Free Tier / Credits** in an approved personal account. Verify plan, remaining usable credit, expiration after the planned review window, availability and covered charges for instance, storage, IPv4, outbound transfer and any authorized snapshot. Log the quote and authorization. In **EC2 → Launch instances**, choose an eligible Ubuntu 24.04 ARM64 AMI, non-Spot `t4g.small` at the minimum or an eligible 4 GiB shape if confirmed, Standard CPU credit mode if offered, an encrypted 30–50 GiB gp3 root volume retained on termination, a dedicated security group with restricted SSH only, and an ephemeral address covered by the plan. No ALB, NAT gateway or open DB port. Review before launching. Require healthy status checks, then run steps 2–6 unchanged on that cloud VM. If capacity, memory, DNS/Access or cost fails, preserve evidence and stop before exposure. Use the paid contingency only after explicit authorization. [EC2 Free Tier console criteria](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html)
+
+### Verify AWS fallback eligibility without provisioning
+
+Verified against AWS documentation on November 28, 2026 Central. Account-specific results are pending. Use these read-only checks if the OCI path fails. AWS launch, account creation and account changes require separate authorization.
+
+1. Sign in to the approved **personal** AWS account and verify the active account/role matches that account. In **Billing and Cost Management → Home / Free Tier**, record the plan status, available credits, days remaining and expiration. For newer accounts require an active Free Plan under this fallback. The July 15, 2025 plan split matters. For a legacy or paid plan, treat the fallback as blocked pending a separate review of applicable credits and billing risk. [AWS plans](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) · [Usage and expiration](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/tracking-free-tier-usage.html)
+2. In **Billing and Cost Management → Credits**, open each active award and verify its remaining balance, expiration and applicable products. Check **Bills → Savings** for the current estimated balance and **Bills → Charges by service** for existing usage that could consume credits. Record the earlier end of plan or award and the smaller usable balance after competing usage. Keep account IDs and claim codes private. [AWS credit rules](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/useconsolidatedbilling-credits.html)
+3. In the candidate Region, open **EC2 → Launch instances** for inspection only. Verify the eligible non-Spot ARM64 instance, supported Ubuntu 24.04 AMI with no Marketplace license charge, and encrypted 30–50 GiB gp3. Confirm needed type offerings without treating them as a capacity guarantee. Prefer Standard CPU credits where available. Check EC2 permissions under the authorized personal principal. Stop before launch. [EC2 eligibility](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html)
+4. In the [AWS Pricing Calculator](https://calculator.aws/), model the actual region, hours, instance, gp3, ephemeral public IPv4, egress and any planned backup storage through review and teardown. Confirm each line is covered and leave headroom for runtime and existing account use. Record both gross and expected net cost. Stop if coverage, AMI eligibility, billing permissions or available balance are uncertain. [Public IPv4 pricing](https://aws.amazon.com/vpc/pricing/)
+5. Record date, region, plan status, expiry, credit eligibility, estimated cost envelope and teardown buffer. If all checks pass, seek separate launch authorization before using the preceding fallback procedure. No AWS eligibility, credit or capacity inferred from general published offers.
+
+Optional read-only CLI cross-check, with the personal profile and supported endpoint/target Regions supplied by the operator:
+
+```sh
+aws freetier get-account-plan-state --profile "$aws_personal_profile" --region "$aws_billing_region" \
+  --query '{plan:accountPlanType,status:accountPlanStatus,remaining:accountPlanRemainingCredits.amount,expires:accountPlanExpirationDate}'
+aws ec2 describe-instance-types --profile "$aws_personal_profile" --region "$aws_target_region" \
+  --filters Name=free-tier-eligible,Values=true Name=processor-info.supported-architecture,Values=arm64 \
+  --query 'InstanceTypes[].{type:InstanceType,memoryMiB:MemoryInfo.SizeInMiB}'
+aws ec2 describe-instance-type-offerings --profile "$aws_personal_profile" --region "$aws_target_region" \
+  --location-type availability-zone --filters "Name=instance-type,Values=$aws_candidate_type" \
+  --query 'InstanceTypeOfferings[].Location'
+```
+
+[Plan-state command](https://docs.aws.amazon.com/cli/latest/reference/freetier/get-account-plan-state.html) · [Regional offerings command](https://docs.aws.amazon.com/cli/latest/reference/ec2/describe-instance-type-offerings.html)
