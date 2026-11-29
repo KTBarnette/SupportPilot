@@ -1,6 +1,6 @@
 # SupportPilot deployment and rollback
 
-The release branch ships an offline-first reviewer profile. Railway provisioning, custom domain activation, paid features and deployment require separate authorization and recorded costs.
+The [cloud deployment runbook](CLOUD_RUNBOOK.md) is the current operator path. This page preserves the local production rehearsal and the earlier Railway configuration for reference. A Railway deployment would require its own authorization, cost decision and edge verification.
 
 ## Local production rehearsal
 

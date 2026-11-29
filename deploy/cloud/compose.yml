@@ -1,0 +1,96 @@
+x-logging: &bounded-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: "${REVIEW_DB_IMAGE:?Set the verified DB image reference}"
+    pull_policy: never
+    restart: unless-stopped
+    logging: *bounded-logging
+    environment:
+      POSTGRES_DB: supportpilot
+      POSTGRES_USER: supportpilot_review
+      POSTGRES_PASSWORD: "${REVIEW_DB_PASSWORD:?Set the DB secret}"
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks:
+      database:
+        aliases: [postgres.railway.internal]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, supportpilot_review, -d, supportpilot]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    image: "${REVIEW_APP_IMAGE:?Set the verified app image reference}"
+    pull_policy: never
+    restart: unless-stopped
+    logging: *bounded-logging
+    user: "10001"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "${REVIEW_DATABASE_URL:?Set the private database URL}"
+      SUPPORTPILOT_ENV: production
+      SUPPORTPILOT_ORIGIN: "https://${REVIEW_HOST:?Set the approved hostname}"
+      SUPPORTPILOT_REVIEWER_CODE: "${REVIEW_APP_CODE:?Set the private app admission code}"
+      SUPPORTPILOT_RAG_MODE: offline
+      SUPPORTPILOT_TOOLS: offline
+      SUPPORTPILOT_ALLOW_PAID: "0"
+      SUPPORTPILOT_LIVE_CHAT: "0"
+      SUPPORTPILOT_LIVE_VOICE: "0"
+      SUPPORTPILOT_RESERVATION_LIMIT_MILLS: "0"
+      PORT: "8080"
+    networks: [backend, database]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; request = urllib.request.Request('http://127.0.0.1:8080/api/ready', headers={'Host': '${REVIEW_HOST:?Set the approved hostname}'}); urllib.request.urlopen(request, timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  proxy:
+    image: nginx@sha256:dc48b7a872a79fb541ba5081d320b11b549231bc63ba465a7495afaa7d2ebcb8
+    pull_policy: never
+    restart: unless-stopped
+    logging: *bounded-logging
+    depends_on:
+      app:
+        condition: service_healthy
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      connector:
+        ipv4_address: 10.238.247.3
+      backend: {}
+  tunnel:
+    image: cloudflare/cloudflared@sha256:b94b96edf2c9c4360f8879c8580cfaa99077f19c849ec595ca2f711b27d4f344
+    profiles: [edge]
+    pull_policy: never
+    restart: unless-stopped
+    logging: *bounded-logging
+    depends_on: [proxy]
+    command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/tunnel_token]
+    secrets: [tunnel_token]
+    networks:
+      connector:
+        ipv4_address: 10.238.247.2
+secrets:
+  tunnel_token:
+    file: ./tunnel-token
+networks:
+  connector:
+    ipam:
+      config:
+        - subnet: 10.238.247.0/28
+  backend:
+  database:
+    internal: true
+volumes:
+  database:
