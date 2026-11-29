@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { join } from "node:path";
 
 test.skip(process.env.SUPPORTPILOT_BASE_URL !== "http://127.0.0.1:21765", "Uses the credential-free M5 voice fixture.");
 
@@ -8,6 +9,8 @@ async function send(page: Page, text: string) {
 }
 
 test("shares grounded contract and action state through a real voice socket and AudioWorklet", async ({ page }) => {
+  const screenshots = process.env.SUPPORTPILOT_SCREENSHOTS;
+  if (screenshots) await page.setViewportSize({ width: 1440, height: 1000 });
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
       value: async () => {
@@ -44,15 +47,19 @@ test("shares grounded contract and action state through a real voice socket and 
     (window as unknown as { voiceStimulus: (n: number) => void }).voiceStimulus(value), level);
   const audio = page.getByRole("region", { name: "Voice support" });
   const status = audio.getByRole("status");
-  const speak = async () => {
+  const speak = async (capture = false) => {
     await stimulus(0.24);
     await expect(status).toHaveText("Recording");
     await expect(audio.getByText(/What early termina|Can I move to Ente|Yes\./).last()).toBeVisible();
+    if (capture && screenshots) {
+      await audio.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: join(screenshots, "05-voice-transcript.png"), animations: "disabled" });
+    }
     await stimulus(0);
   };
   await page.getByRole("button", { name: "Start voice" }).click();
   await expect(status).toHaveText("Listening");
-  await speak();
+  await speak(true);
   await expect(history).toContainText(/estimated.*\$90\.00/i);
   await expect(history.getByRole("list", { name: "Sources" })).toContainText("Verified synthetic agreement");
   await expect(status).toHaveText("Speaking");

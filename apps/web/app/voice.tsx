@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+
+import { Icon } from "./icons";
 
 type Message = { role: "user" | "assistant"; content: string };
 type WorkletEvent =
@@ -41,8 +43,9 @@ function release(capture: Capture) {
 
 export type VoiceHandle = { stop: () => void };
 
-export default function Voice({ refresh, ref, activity }: {
+export default function Voice({ refresh, ref, activity, onDiagnostics, children }: {
   refresh: () => Promise<{ voice_enabled?: boolean } | null>; ref: Ref<VoiceHandle>; activity?: string;
+  onDiagnostics: (events: string[]) => void; children: ReactNode;
 }) {
   const active = useRef<Capture | null>(null);
   const [enabled, setEnabled] = useState(false);
@@ -53,6 +56,8 @@ export default function Voice({ refresh, ref, activity }: {
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [microphone, setMicrophone] = useState("");
   const [interruption, setInterruption] = useState("");
+
+  useEffect(() => { onDiagnostics(diagnostics); }, [diagnostics, onDiagnostics]);
 
   function stop(message = "Voice off", capture = active.current) {
     if (!capture || active.current !== capture) return;
@@ -201,6 +206,7 @@ export default function Voice({ refresh, ref, activity }: {
           input.addEventListener("unmute", checkCapture, listener);
           context.addEventListener("statechange", checkCapture, listener);
           checkCapture();
+          trace("Voice connection ready");
           setStatus("Listening");
           return;
         }
@@ -244,8 +250,16 @@ export default function Voice({ refresh, ref, activity }: {
           setStatus(event.message);
         }
       };
-      socket.onclose = () => stop("Voice disconnected. Start voice to reconnect.", capture);
-      socket.onerror = () => stop("Voice connection unavailable.", capture);
+      socket.onclose = () => {
+        if (active.current !== capture) return;
+        trace("Voice connection closed");
+        stop("Voice disconnected. Start voice to reconnect.", capture);
+      };
+      socket.onerror = () => {
+        if (active.current !== capture) return;
+        trace("Voice connection unavailable");
+        stop("Voice connection unavailable.", capture);
+      };
 
       node.addEventListener("processorerror", () => recover("Audio processing failed."), listener);
       node.port.onmessage = ({ data }: MessageEvent<WorkletEvent>) => {
@@ -338,28 +352,43 @@ export default function Voice({ refresh, ref, activity }: {
     }
   }
 
+  const voiceTone = status === "Speaking" ? "speaking" : status === "Listening" || status === "Recording" ? "listening"
+    : enabled ? "processing" : "idle";
+
   return (
-    <section aria-label="Voice support">
-      <p>Use fictional details only. Voice may send audio for transcription. Replies use a synthesized voice.</p>
-      <button type="button" onClick={() => enabled ? stop() : void start()}>
-        {enabled ? "Stop voice" : "Start voice"}
-      </button>
-      <p role="status">{status}</p>
-      {activity && enabled && <p aria-live="polite">{activity}</p>}
-      {interruption && enabled && <p aria-live="polite">{interruption}</p>}
-      {answerNote && <p aria-live="polite">{answerNote}</p>}
-      <div className="waveform" role="img" aria-label="Microphone waveform">
-        {wave.map((value, index) => <span key={index} style={{ height: `${4 + 36 * value}px` }} />)}
+    <section id="voice" className="surface voice-card" aria-label="Voice support" data-voice={voiceTone}>
+      <header className="section-head">
+        <span className="utility-icon"><Icon name="mic" /></span>
+        <div><h2>Voice support</h2><p>Speak a question and follow the transcript.</p></div>
+        <button className={enabled ? "voice-stop" : "voice-start"} type="button" onClick={() => enabled ? stop() : void start()}>
+          <Icon name={enabled ? "stop" : "mic"} size={15} />{enabled ? "Stop voice" : "Start voice"}
+        </button>
+      </header>
+      <div className="voice-console">
+        <div className="voice-console-head">
+          <p role="status"><span className="status-dot" data-active={enabled} />{status}</p>
+          {enabled && <span className="voice-channel">Microphone input</span>}
+        </div>
+        <div className="waveform" role="img" aria-label="Microphone waveform">
+          {wave.map((value, index) => <span key={index} style={{ height: `${4 + 36 * value}px` }} />)}
+        </div>
+        <div className="voice-caption"><span>Live transcript</span><p aria-label="Live caption" aria-live="polite">{caption}</p></div>
+        {activity && enabled && <p className="voice-notice" aria-live="polite">{activity}</p>}
+        {interruption && enabled && <p className="voice-notice" aria-live="polite"><Icon name="activity" size={15} />{interruption}</p>}
+        {answerNote && <p className="voice-notice" aria-live="polite">{answerNote}</p>}
       </div>
-      <details>
-        <summary>Voice diagnostics</summary>
-        <p>Playback uses a synthesized voice.</p>
-        <p>Requested microphone settings: {JSON.stringify(MIC_CONSTRAINTS)}</p>
-        <p>Negotiated microphone settings: {microphone || "unavailable"}</p>
-        <p>Render events measure the browser audio graph. Audible output and stop timing require physical observation.</p>
-        <ol aria-label="Voice events">{diagnostics.map((entry, index) => <li key={index}>{entry}</li>)}</ol>
-      </details>
-      <p aria-label="Live caption" aria-live="polite">{caption}</p>
+      <p className="voice-safety">Use fictional details. Voice may send audio for transcription. Replies use synthesized audio.</p>
+      <div className="voice-details">
+        <details className="inspect-block">
+          <summary>Voice diagnostics <Icon name="chevron" size={14} /></summary>
+          <p>Playback uses a synthesized voice.</p>
+          <p>Requested microphone settings <code>{JSON.stringify(MIC_CONSTRAINTS)}</code></p>
+          <p>Negotiated microphone settings <code>{microphone || "unavailable"}</code></p>
+          <p>Render events measure the browser audio graph. Audible output and stop timing require physical observation.</p>
+          <ol aria-label="Voice events">{diagnostics.map((entry, index) => <li key={index}>{entry}</li>)}</ol>
+        </details>
+        {children}
+      </div>
     </section>
   );
 }
