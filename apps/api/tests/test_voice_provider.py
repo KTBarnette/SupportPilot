@@ -125,7 +125,10 @@ def test_output_limit_uses_a_complete_sentence_without_another_request(
         nonlocal requested
         requested += 1
         assert b'"max_output_tokens":96' in request.content
-        assert json.loads(request.content)["instructions"] == provider.SUPPORT_INSTRUCTIONS
+        body = json.loads(request.content)
+        assert body["instructions"] == provider.SUPPORT_INSTRUCTIONS
+        assert body["model"] == "gpt-6-luna"
+        assert body["reasoning"] == {"effort": "none"}
         return httpx.Response(
             200,
             json={

@@ -1,6 +1,6 @@
 # Hosted acceptance and reviewer access
 
-**All hosted gates are PENDING.** Record actual time (Central or UTC), cloud region and hostname, exact runtime/documentation SHA, running image IDs/digests, browser/device/audio route, expected and observed outcomes, safe evidence location, approver and before/after ledger. Use synthetic fixtures only. Never capture cookies, OTPs, codes, keys, raw HTTP responses containing private data or complete provider payloads. Preserve any failed observation. [Cloud runbook](CLOUD_RUNBOOK.md) · [Requirement matrix](RELEASE_COMPLIANCE.md)
+**Gate 1 passed for the operator-only zero-spend path on the recorded image.** Use the [dated Gate 1 record](GATE1_RESULTS.md) and [independent release audit](FINAL_RELEASE_AUDIT.md) to distinguish hosted browser proof, retained private evidence and open release checks. Gate C and Gate D remain pending. Record exact image IDs, browser/audio route, expected and observed outcomes, approvals and before/after ledger. Keep credentials, cookie values and raw provider payloads outside evidence.
 
 ## Gate A — Infrastructure
 
@@ -19,7 +19,7 @@
 
 ## Gate C — Separately authorized hosted live-provider acceptance
 
-Kept operator-only. Profile changes recreate **app only** on the same volume. Use a scoped provider key, controlled window, cumulative ledger ceiling and an operator available to stop the connector. Never use historical ledgers as staging credits. One reservation unit is one milli-dollar of admission accounting, and billing may differ. [Source configuration and validation](https://github.com/KTBarnette/SupportPilot/blob/b1afba8ba12f463d01f1db1c0d87fcfba78377b3/apps/api/supportpilot/config.py) · [Synthetic acceptance prompts and profiles](https://github.com/KTBarnette/SupportPilot/blob/b1afba8ba12f463d01f1db1c0d87fcfba78377b3/MANUAL_ACCEPTANCE.md)
+Kept operator-only. Profile changes recreate **app only** on the same database volume. After the approved resource-limit correction, retain `-f oci-limits.yml` in both baseline and live Compose commands. Use a scoped provider key, controlled window, cumulative ledger ceiling and an operator available to stop the connector. Never use historical ledgers as staging credits. One reservation unit is one milli-dollar of admission accounting, and billing may differ. [Source configuration and validation](https://github.com/KTBarnette/SupportPilot/blob/b1afba8ba12f463d01f1db1c0d87fcfba78377b3/apps/api/supportpilot/config.py) · [Synthetic acceptance prompts and profiles](https://github.com/KTBarnette/SupportPilot/blob/b1afba8ba12f463d01f1db1c0d87fcfba78377b3/MANUAL_ACCEPTANCE.md)
 
 | Profile | Proposed reservation change, separately approved | Pass condition |
 |---|---|---|
@@ -54,7 +54,7 @@ printf 'ACCEPT_KEY=%s\n' "$accept_key" > live.env
 unset accept_key
 # Chat/cancel phase only if approved, on a zero ledger.
 printf 'ACCEPT_MILLS=2\nACCEPT_CHAT=1\nACCEPT_VOICE=0\nACCEPT_RAG=\nACCEPT_TOOLS=\n' >> live.env
-live_dc() { sudo docker compose -p supportpilot-cloud --env-file review.env --env-file live.env -f compose.yml -f live.yml "$@"; }
+live_dc() { sudo docker compose -p supportpilot-cloud --env-file review.env --env-file live.env -f compose.yml -f oci-limits.yml -f live.yml "$@"; }
 live_dc config --quiet
 live_dc up -d --no-build --no-deps --wait app
 ```
@@ -65,5 +65,5 @@ For the approved voice phase, regenerate `live.env` in the same way with `ACCEPT
 
 - [ ] Approver grants reviewer access, identities and the start/end of review. Test exact private GitHub candidate link in a clean authorized reviewer context. Personal collaborator access may include write rights, so confirm the authorized access method before inviting. Keep stable main and draft PRs intact.
 - [ ] Share exact HTTPS URL and instructions for OTP to an approved reviewer email, app admission code via agreed private channel, current synthetic fixture, microphone Allow, device selection and prompt examples. Access uses the reviewer's own email and requires no operator account. Confirm a clean external device can load independently, complete scope-appropriate checks and restart voice when permitted. Test against the actual reviewer's configured profile.
-- [ ] Agree whether reviewers need real voice. Application-level global cap is atomic and starts at zero. There is one concurrent voice connection/app, a 75-second limit, up to six turns and bounded PCM, but no individual persistent spend quota. Per-source request/connection limits and Access restrict exposure without guaranteeing a per-reviewer allowance. If multiple independent voice demos are approved, propose **108 additional mills** beyond recorded acceptance (3 × 30 for voice and up to 18 planner selections). With 34 actually reserved, cumulative ceiling would be 142. Schedule voice windows to avoid collisions, monitor ledger per window and disable the key outside approved use. Estimated maximum transcription for three 75-second connections is about $0.064, plus metered planner usage. Confirm provider-side settings where enforceable, use limits in the application, and treat provider dashboard budget alerts as monitoring. Hard hold if the approved scope requires per-person enforcement or sufficient availability that cannot be demonstrated.
+- [ ] Execute the separately authorized [reviewer window plan](FINAL_RELEASE_AUDIT.md#independent-reviewer-access). Give each approved reviewer one independently exercised 34-mill incremental window and an unused synthetic fixture. Schedule windows serially and keep credentials absent outside them. The application has one global atomic ledger. Restrict the active Cloudflare allowlist to the current reviewer, and verify revocation and the next ceiling between windows.
 - [ ] Validate app/DB persistence and cost headroom for the review window. Do not use the already-confirmed fixture to promise a new receipt. Publish a list of distinct approved synthetic scenarios or show a permitted prior receipt with provenance. Resolve clean external acceptance, all three links, readable README and timed screen-plus-webcam Loom. Confirm the final allowed visibility independently, retain redacted evidence, then obtain explicit submission authorization.

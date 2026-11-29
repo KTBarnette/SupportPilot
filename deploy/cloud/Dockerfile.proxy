@@ -1,0 +1,4 @@
+# Official nginx 1.31.10 on Alpine 3.24.4, then the Alpine security upgrades
+# available on November 29, 2026. The May 2026 digest is not reused.
+FROM nginx@sha256:0479a5870f142f22fef1c11983253f4dee7fb63ed3e5483e751950493cd7812d
+RUN apk upgrade --no-cache

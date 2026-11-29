@@ -126,5 +126,8 @@ def release_config():
         raise ConfigurationError(
             "Live provider features require explicit paid opt-in, a positive cap and a runtime key."
         )
+    from .access_jwt import require_access_config
+
+    require_access_config()
     host = origin.removeprefix("https://")
     return ReleaseConfig(origin, host, port, database_url, reviewer_code)

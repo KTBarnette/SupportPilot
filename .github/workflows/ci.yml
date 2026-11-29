@@ -199,7 +199,7 @@ jobs:
         run: |
           (cd apps/web && SUPPORTPILOT_BASE_URL=https://localhost:23765 npm run test:e2e -- release.spec.ts)
           python3 scripts/m7-recover.py
-          docker compose --env-file /dev/null -p supportpilot-m7-test -f compose.yml -f compose.m7-test.yml exec -T -e SUPPORTPILOT_RESERVATION_LIMIT_MILLS=31 app /app/.venv/bin/python m7_budget.py
+          docker compose --env-file /dev/null -p supportpilot-m7-test -f compose.yml -f compose.m7-test.yml exec -T -e SUPPORTPILOT_RESERVATION_LIMIT_MILLS=34 app /app/.venv/bin/python m7_budget.py
       - name: Stop isolated M7 release stack
         if: always()
         run: docker compose --env-file /dev/null -p supportpilot-m7-test -f compose.yml -f compose.m7-test.yml down -v

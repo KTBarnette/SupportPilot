@@ -6,6 +6,7 @@ dependencies = [
     "fastapi",
     "httpx>=0.28,<1",
     "psycopg[binary]",
+    "pyjwt[crypto]>=2.10,<3",
     "uvicorn",
     "websockets>=15,<17",
 ]

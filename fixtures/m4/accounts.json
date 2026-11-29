@@ -244,6 +244,75 @@
         "periods_remaining": null,
         "eligible_charge_per_period_usd_cents": 15000
       }
+    },
+    {
+      "account_id": "pro-review-1",
+      "account_alias": "pro-review-1",
+      "m3_fixture_account_id": null,
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-reviewer-1",
+        "role": "owner",
+        "demo_code": "DEMO-REVIEW-1-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "FEE20",
+        "periods_remaining": 3,
+        "eligible_charge_per_period_usd_cents": 15000
+      }
+    },
+    {
+      "account_id": "pro-review-2",
+      "account_alias": "pro-review-2",
+      "m3_fixture_account_id": null,
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-reviewer-2",
+        "role": "owner",
+        "demo_code": "DEMO-REVIEW-2-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "FEE20",
+        "periods_remaining": 3,
+        "eligible_charge_per_period_usd_cents": 15000
+      }
+    },
+    {
+      "account_id": "pro-review-3",
+      "account_alias": "pro-review-3",
+      "m3_fixture_account_id": null,
+      "workspace_active": true,
+      "identity": {
+        "principal_id": "fixture-reviewer-3",
+        "role": "owner",
+        "demo_code": "DEMO-REVIEW-3-ONLY"
+      },
+      "subscription": {
+        "tier": "Professional",
+        "version": "subscription-r01"
+      },
+      "agreement": {
+        "state": "current",
+        "revision": "contract-r01",
+        "kind": "fixed_term",
+        "rule": "FEE20",
+        "periods_remaining": 3,
+        "eligible_charge_per_period_usd_cents": 15000
+      }
     }
   ]
 }

@@ -32,7 +32,7 @@ async def stream_answer(
                     "instructions": SUPPORT_INSTRUCTIONS,
                     "input": messages,
                     "max_output_tokens": CHAT_TOKENS,
-                    "reasoning": {"effort": "minimal"},
+                    "reasoning": {"effort": "none"},
                     "store": False,
                     "stream": True,
                 },

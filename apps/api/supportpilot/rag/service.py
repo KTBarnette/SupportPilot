@@ -2,6 +2,7 @@ import asyncio
 import os
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
+from functools import partial
 
 import psycopg
 
@@ -121,7 +122,14 @@ def fee_cents(agreement):
 
 
 async def resolve(
-    question, *, token, selected_mode, key=None, policy_date=None, repository=None
+    question,
+    *,
+    token,
+    selected_mode,
+    key=None,
+    policy_date=None,
+    repository=None,
+    report_usage=None,
 ):
     repository = repository or repo
     policy_date = policy_date or today()
@@ -139,6 +147,7 @@ async def resolve(
                 policy_date=policy_date,
                 mode=selected_mode,
                 key=key,
+                **({"report_usage": report_usage} if report_usage is not None else {}),
             )
             approved = [item for item in ranked if item.trusted]
             if ranked and not approved:
@@ -244,6 +253,7 @@ async def resolve(
 
 async def policy_reply(token, turn_id, messages, key):
     from supportpilot import session_store as state
+    from supportpilot.observability import note
 
     selected_mode = mode()
     if not selected_mode:
@@ -251,7 +261,13 @@ async def policy_reply(token, turn_id, messages, key):
     if not await state.store.progress(token, turn_id, "retrieval_started", {}):
         return Result("cancelled", "")
     result = await resolve(
-        messages[-1]["content"], token=token, selected_mode=selected_mode, key=key
+        messages[-1]["content"],
+        token=token,
+        selected_mode=selected_mode,
+        key=key,
+        report_usage=partial(note, token, turn_id, "provider_usage")
+        if selected_mode == "live"
+        else None,
     )
     if result.route == "memory":
         if selected_mode == "offline":

@@ -4,7 +4,7 @@ SupportPilot is a full-stack support agent for a fictional B2B SaaS. It answers 
 
 **Start here** · [Reviewer quick-start](REVIEWER_GUIDE.md) · [Exact runtime source](https://github.com/KTBarnette/SupportPilot/tree/b1afba8ba12f463d01f1db1c0d87fcfba78377b3) · [Runtime CI](https://github.com/KTBarnette/SupportPilot/actions/runs/46094897763) · [Assessment evidence](RELEASE_COMPLIANCE.md)
 
-The release closure branch holds this reviewer material. Run the pinned runtime below for a reproducible evaluation. Hosted access and the Loom are pending. Local automation and earlier live sessions are recorded against their tested revisions. [Release evidence](RELEASE_CLOSURE.md)
+The pinned baseline below provides a reproducible offline evaluation. The OCI deployment passed operator-only, zero-spend hosted acceptance. Live hosted acceptance, independent reviewer access and the Loom are pending. [Gate 1 evidence](GATE1_RESULTS.md) · [Final release audit and operator plan](FINAL_RELEASE_AUDIT.md)
 
 ## Run the offline demo
 

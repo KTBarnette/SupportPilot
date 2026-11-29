@@ -48,6 +48,8 @@ services:
       SUPPORTPILOT_LIVE_CHAT: "0"
       SUPPORTPILOT_LIVE_VOICE: "0"
       SUPPORTPILOT_RESERVATION_LIMIT_MILLS: "0"
+      SUPPORTPILOT_ACCESS_TEAM_DOMAIN: "${SUPPORTPILOT_ACCESS_TEAM_DOMAIN:-}"
+      SUPPORTPILOT_ACCESS_AUD: "${SUPPORTPILOT_ACCESS_AUD:-}"
       PORT: "8080"
     networks: [backend, database]
     healthcheck:
@@ -56,7 +58,7 @@ services:
       timeout: 4s
       retries: 30
   proxy:
-    image: nginx@sha256:dc48b7a872a79fb541ba5081d320b11b549231bc63ba465a7495afaa7d2ebcb8
+    image: supportpilot-cloud-proxy:b1afba8-nginx1.31.10-apk
     pull_policy: never
     restart: unless-stopped
     logging: *bounded-logging
@@ -70,13 +72,15 @@ services:
         ipv4_address: 10.238.247.3
       backend: {}
   tunnel:
-    image: cloudflare/cloudflared@sha256:b94b96edf2c9c4360f8879c8580cfaa99077f19c849ec595ca2f711b27d4f344
+    image: cloudflare/cloudflared@sha256:e7aa886b80a70c505d9b1ef4477f9402ef61d832eb89c1c094c2c5e719935f57
     profiles: [edge]
     pull_policy: never
     restart: unless-stopped
     logging: *bounded-logging
     depends_on: [proxy]
-    command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/tunnel_token]
+    # Force HTTP/2 to Cloudflare. Tunnel QUIC uses quic-go, not OpenSSL, but
+    # HTTP/2 keeps the connector on the TCP 7844 path the host firewall allows.
+    command: [tunnel, --no-autoupdate, --protocol, http2, run, --token-file, /run/secrets/tunnel_token]
     secrets: [tunnel_token]
     networks:
       connector:

@@ -14,7 +14,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import WebSocketException
 
 TRANSCRIBE_MODEL = "gpt-live-transcribe"
-ANSWER_MODEL = "gpt-5-nano"
+ANSWER_MODEL = "gpt-6-luna"
 SAMPLE_RATE = 24_000
 ANSWER_TOKENS = 96
 MESSAGE_BYTES = 800
@@ -257,7 +257,7 @@ class OpenAIVoice:
                             "instructions": SUPPORT_INSTRUCTIONS,
                             "input": messages,
                             "max_output_tokens": ANSWER_TOKENS,
-                            "reasoning": {"effort": "minimal"},
+                            "reasoning": {"effort": "none"},
                             "store": False,
                         },
                     )

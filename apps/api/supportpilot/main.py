@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config
+from . import access_jwt, config
 from .conversation import router as conversation_router
 from .observability import router as observability_router
 from .release import migration_files, migration_status
@@ -52,7 +52,15 @@ async def invalid_request(_request, _error):
 
 
 @app.middleware("http")
-async def security_headers(request, call_next):
+async def access_and_security_headers(request, call_next):
+    if request.url.path not in access_jwt.EXEMPT and not await access_jwt.authorized(
+        request.headers
+    ):
+        return JSONResponse(
+            {"detail": "Access required."},
+            status_code=401,
+            headers={"Cache-Control": "no-store"},
+        )
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"

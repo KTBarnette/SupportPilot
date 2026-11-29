@@ -8,6 +8,7 @@ import psycopg
 
 from .. import session_store as state
 from ..config import paid_enabled
+from ..observability import note, usage_fields
 from ..rag import retrieval, service
 from . import store
 from .planner import MAX_STEPS, PlannerFailure, ResponsesPlanner
@@ -192,7 +193,8 @@ class Execution:
             raise failure
 
     async def choose(self, legal, actions):
-        if self.planner:
+        needs_selection = self.planner is not None and len(legal) > 1
+        if needs_selection:
             if self.planner_steps >= MAX_STEPS or self.attempts >= MAX_ATTEMPTS:
                 raise ToolFailure("tool_limit")
             if not await state.store.reserve_planner(self.token, self.turn_id):
@@ -206,16 +208,31 @@ class Execution:
                         focus=self.focus,
                         completed=self.completed,
                     )
+            except PlannerFailure as exc:
+                await note(
+                    self.token,
+                    self.turn_id,
+                    "provider_usage",
+                    exc.usage or usage_fields({}, source="planner"),
+                )
+                raise
             except TimeoutError:
+                await note(
+                    self.token,
+                    self.turn_id,
+                    "provider_usage",
+                    usage_fields({}, source="planner"),
+                )
                 raise PlannerFailure("planner_timeout") from None
             proposal = Proposal(name, topic)
-            if usage:
-                await self.event("provider_usage", usage)
+            await note(self.token, self.turn_id, "provider_usage", usage)
+        elif self.planner:
+            (proposal,) = legal
         else:
             proposal = self.selector(tuple(legal))
         if not isinstance(proposal, Proposal) or proposal not in legal:
             raise ToolFailure("invalid_arguments")
-        if self.planner:
+        if needs_selection:
             await self.event(
                 "planner_choice", {"source": "responses", "tool": proposal.tool}
             )
@@ -311,7 +328,9 @@ class Execution:
         return result
 
     async def run(self, question):
-        if re.search(r"\b(fee|fees|cost|agreement|contract)\b", question, re.IGNORECASE):
+        if re.search(
+            r"\b(fee|fees|cost|agreement|contract)\b", question, re.IGNORECASE
+        ):
             self.focus = "agreement"
         elif re.search(r"\b(plan|tier|subscription)\b", question, re.IGNORECASE):
             self.focus = "subscription"
@@ -450,7 +469,11 @@ async def reply(token, turn_id, messages, *, key=None):
         )
     if is_upgrade(question):
         if os.getenv("SUPPORTPILOT_TOOLS") == "provider":
-            if not paid_enabled() or os.getenv("SUPPORTPILOT_ALLOW_PAID") != "1" or not key:
+            if (
+                not paid_enabled()
+                or os.getenv("SUPPORTPILOT_ALLOW_PAID") != "1"
+                or not key
+            ):
                 return Outcome("The provider tool planner is disabled.")
             return await Execution(token, turn_id, planner=ResponsesPlanner(key)).run(
                 question

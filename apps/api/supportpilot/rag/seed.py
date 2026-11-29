@@ -119,7 +119,7 @@ def read_pack(root):
     )
 
 
-async def seed(root, mode="offline", key=None):
+async def seed(root, mode="offline", key=None, report_usage=None):
     if mode == "live" and not paid_enabled():
         raise BudgetExhausted("Live policy import is disabled.")
     pack = read_pack(root)
@@ -179,6 +179,7 @@ async def seed(root, mode="offline", key=None):
                 ],
                 mode=mode,
                 key=key,
+                report_usage=report_usage,
             )
             if missing
             else []
@@ -276,7 +277,18 @@ def main():
         parser.error(
             "Live import requires the live policy configuration and a runtime key."
         )
-    changed = asyncio.run(seed(args.input, "live" if args.live else "offline", key))
+
+    async def report_usage(usage):
+        print("Embedding provider usage:", json.dumps(usage, sort_keys=True))
+
+    changed = asyncio.run(
+        seed(
+            args.input,
+            "live" if args.live else "offline",
+            key,
+            report_usage=report_usage,
+        )
+    )
     print(
         "Policy manifest imported."
         if changed

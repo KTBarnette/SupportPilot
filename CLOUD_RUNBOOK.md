@@ -1,6 +1,6 @@
 # SupportPilot cloud deployment runbook
 
-Operator execution starts with the [decision and eligibility checks](CLOUD_DECISION.md). Use an independent personal cloud tenancy. Provisioning, expenses, DNS/ingress, live provider usage, reviewer invitations and final publication each require explicit authorization. Until then, use only the local configuration checks. The proposed hostname is `supportpilot.kylebarnette.app`. Use an approved exact DNS hostname and canonical HTTPS origin throughout.
+For the existing SupportPilot A2 deployment use the [final operator plan](FINAL_RELEASE_AUDIT.md) and [Gate 1 record](GATE1_RESULTS.md). The provisioning sections below preserve the earlier alternatives. Operator execution starts with the [decision and eligibility checks](CLOUD_DECISION.md). Use an independent personal cloud tenancy. Provisioning, expenses, DNS/ingress, live provider usage, reviewer invitations and final publication each require explicit authorization. Until then, use only the local configuration checks. The proposed hostname is `supportpilot.kylebarnette.app`. Use an approved exact DNS hostname and canonical HTTPS origin throughout.
 
 ## 1. Verify account, capacity and spend
 
@@ -63,7 +63,7 @@ sha256sum -c SHA256SUMS
 runtime_sha=$(sed -n '1p' git-shas)
 test "$runtime_sha" = b1afba8ba12f463d01f1db1c0d87fcfba78377b3
 mkdir runtime
-tar -xzf runtime.tar.gz -C runtime
+(umask 022; tar -xzf runtime.tar.gz -C runtime)
 tar -xzf ops.tar.gz
 sudo docker build --label "org.opencontainers.image.revision=$runtime_sha" \
   -t supportpilot-cloud-app:b1afba8 -f runtime/Dockerfile runtime
@@ -73,9 +73,10 @@ cd deploy/cloud
 for image in $(awk '/image: (nginx|cloudflare\/cloudflared)@sha256:/ {print $2}' compose.yml); do
   sudo docker pull "$image"
 done
+sudo docker build -t supportpilot-cloud-proxy:b1afba8-nginx1.31.10-apk -f Dockerfile.proxy .
 ```
 
-Expect all checksum checks OK and successful native builds. Verify installed or scanned artifacts through the approved scanner, for example `trivy image --scanners vuln --format json --output app-trivy.json supportpilot-cloud-app:b1afba8` and equivalent commands for DB, NGINX and cloudflared. Record scanner version and database time privately. Record, review and approve exact source SHA, platform, local image ID, `RepoDigests` where present, and scan comparison before exposure. Run `sudo docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' IMAGE` for each exact reference. A source rebuild can differ because of OS package updates. Stop on architecture mismatch, failed scans or unresolved changes in findings. The [independent disposition](https://github.com/KTBarnette/SupportPilot/blob/27906509228ccf1dfc99cafbe276b0f5b4d3ef9f/docs/release-review/FINAL_SECURITY_DISPOSITION.md) covers only the inspected artifacts and conditions.
+Expect all checksum checks OK and successful native builds. Build the proxy from `Dockerfile.proxy` before starting Compose. That recipe pulls current official `nginx` 1.31.10 Alpine and applies `apk upgrade`. Do not deploy the May 13, 2026 digest `nginx@sha256:dc48b7a872a79fb541ba5081d320b11b549231bc63ba465a7495afaa7d2ebcb8`. The November 29, 2026 rebuild image ID is `sha256:8d428388da9c8415605e40784b3e128e9d3d660c167dc233175faf9ac4c3da3c`. The staging directory stays private. Extract tracked runtime files with umask 022 so Docker preserves read access for UID 10001 inside the app image. Verify installed or scanned artifacts through the approved scanner, for example `trivy image --scanners vuln --format json --output app-trivy.json supportpilot-cloud-app:b1afba8` and equivalent commands for DB, NGINX and cloudflared. Record scanner version and database time privately. Record, review and approve exact source SHA, platform, local image ID, `RepoDigests` where present, and scan comparison before exposure. Run `sudo docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' IMAGE` for each exact reference. A source rebuild can differ because of OS package updates. Stop on architecture mismatch, failed scans or unresolved changes in findings. The [independent disposition](https://github.com/KTBarnette/SupportPilot/blob/27906509228ccf1dfc99cafbe276b0f5b4d3ef9f/docs/release-review/FINAL_SECURITY_DISPOSITION.md) covers only the inspected artifacts and conditions.
 
 **Optional approved artifact pull.** For an authorized private GHCR package use a read-only token entered with `read -rsp 'GHCR token: ' ghcr_token`, then `printf '%s' "$ghcr_token" | sudo docker login ghcr.io -u "$ghcr_user" --password-stdin` and `unset ghcr_token`. Pull each verified `ghcr.io/…@sha256:…` manifest (operator supplies exact references), verify platform/manifest/ID, then `sudo docker logout ghcr.io`. Set the Compose image variables to those digest references. Confirm the approved source-to-image mapping. Build from source if no authorized reference exists. [GHCR authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
@@ -97,7 +98,10 @@ review_db_password=$(openssl rand -hex 32)
   printf 'REVIEW_APP_CODE=%s\n' "$(openssl rand -hex 32)"
 } > review.env
 unset review_db_password
-sed "s/__REVIEW_HOST__/$review_host/g" nginx.conf.in > nginx.conf
+# Private staging strips Access JWTs. Before public ingress, rebuild nginx.conf with
+# ACCESS_JWT='$http_cf_access_jwt_assertion' and set SUPPORTPILOT_ACCESS_* in review.env.
+ACCESS_JWT=${ACCESS_JWT:-'""'}
+sed -e "s/__REVIEW_HOST__/$review_host/g" -e "s|__ACCESS_JWT__|$ACCESS_JWT|g" nginx.conf.in > nginx.conf
 test -e tunnel-token || install -m 0600 /dev/null tunnel-token
 dc() { sudo docker compose -p supportpilot-cloud --env-file review.env -f compose.yml "$@"; }
 dc config --quiet

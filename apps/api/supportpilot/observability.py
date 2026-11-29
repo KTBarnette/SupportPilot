@@ -6,6 +6,8 @@ import psycopg
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from . import session_store as state
+from .rag.embeddings import LIVE_MODEL
+from .voice_provider import ANSWER_MODEL, TRANSCRIBE_MODEL
 
 router = APIRouter()
 TOOL_NAMES = {
@@ -62,21 +64,56 @@ def token_count(value):
     return value if type(value) is int and 0 <= value <= 1_000_000 else None
 
 
-def usage_fields(counts):
+# Standard uncached input and output, in nano-dollars per token.
+TEXT_RATES = {ANSWER_MODEL: (100, 500), "gpt-5-nano": (50, 400)}
+
+
+USAGE_MODELS = {
+    "planner": {ANSWER_MODEL},
+    "transcription": {TRANSCRIBE_MODEL},
+    "embedding": {LIVE_MODEL},
+}
+
+
+def usage_fields(counts, *, model=ANSWER_MODEL, source=None):
+    if model not in (TEXT_RATES if source is None else USAGE_MODELS.get(source, ())):
+        return None
+    result = {"model": model}
+    if source is not None:
+        result["usage_source"] = source
+
     input_count = token_count(counts.get("input_tokens"))
     output_count = token_count(counts.get("output_tokens"))
-    if input_count is None or output_count is None:
-        return None
-    # Uncached input rate is used for a conservative, reproducible estimate.
-    nanos = input_count * 50 + output_count * 400
-    return {
-        "input_tokens": input_count,
-        "output_tokens": output_count,
-        "tokens_kind": "provider_reported",
-        "estimated_usd": f"{nanos // 1_000_000_000}.{nanos % 1_000_000_000:09d}",
-        "cost_kind": "estimate",
-        "model": "gpt-5-nano",
-    }
+    if input_count is not None:
+        result["input_tokens"] = input_count
+    if output_count is not None and source != "embedding":
+        result["output_tokens"] = output_count
+    if "input_tokens" in result or "output_tokens" in result:
+        result["tokens_kind"] = "provider_reported"
+
+    nanos = None
+    if model in TEXT_RATES and input_count is not None and output_count is not None:
+        # Use the uncached input rate for a reproducible estimate.
+        input_rate, output_rate = TEXT_RATES[model]
+        nanos = input_count * input_rate + output_count * output_rate
+    elif source == "embedding" and input_count is not None:
+        nanos = input_count * 20  # $0.02 per million input tokens.
+    elif source == "transcription":
+        seconds = counts.get("audio_seconds")
+        if type(seconds) in (int, float) and 0 <= seconds <= 75:
+            result["audio_seconds"] = seconds
+            nanos = round(seconds * 17_000_000 / 60)  # $0.017 per minute.
+
+    if nanos is not None:
+        result.update(
+            estimated_usd=f"{nanos // 1_000_000_000}.{nanos % 1_000_000_000:09d}",
+            cost_kind="estimate",
+        )
+    if "tokens_kind" not in result and "audio_seconds" not in result:
+        if source is None:
+            return None
+        result["usage_status"] = "unavailable"
+    return result
 
 
 async def note(token, turn_id, kind, payload):
@@ -104,7 +141,13 @@ def public_step(row, origin):
         )
         step["context_messages"] = min(6, token_count(raw.get("context_messages")) or 0)
     elif kind == "provider_usage":
-        usage = usage_fields(raw)
+        model = raw.get("model")
+        source = raw.get("usage_source")
+        usage = (
+            usage_fields(raw, model=model, source=source)
+            if isinstance(model, str) and (source is None or isinstance(source, str))
+            else None
+        )
         if usage:
             step.update(usage)
     elif kind in {"agent_duration", "voice_metric"}:

@@ -15,7 +15,7 @@ flowchart LR
     Agent --> Text
 ```
 
-Build one static Next.js frontend and one FastAPI app, with a single public origin and a private database. Use `apps/web`, `apps/api`, `migrations`, `fixtures`, and `apps/web/tests/e2e`. Compose supports local development. Railway is the hosting candidate pending approval and a real HTTPS/SSE/WebSocket smoke. Keep deployment manual and record the deployed commit.
+A static Next.js frontend and FastAPI share one public origin. The current host is OCI ARM64 in Chicago. Cloudflare Access and an outbound HTTP/2 tunnel reach NGINX, which forwards same-origin API and WebSocket traffic to FastAPI. PostgreSQL is on a private Compose network. The running origin validates Access JWTs for HTTP; the connector protects public WebSocket upgrades. The proposed source adds the same JWT validation before the app accepts a WebSocket. [Hosted evidence](GATE1_RESULTS.md) · [Artifact and release audit](FINAL_RELEASE_AUDIT.md)
 
 ## Session and streaming contracts
 
@@ -46,7 +46,7 @@ Primary route sends browser PCM frames through the app to the realtime transcrip
 
 Keep upstream credentials server-side. Bound payload size, counts, time, active audio connections, and spend. Require same-origin session mutations, session ownership for queries, minimal logs, and private database networking. Treat user text and retrieved excerpts as untrusted data.
 
-See [realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription), [server-side controls](https://developers.openai.com/api/docs/guides/realtime-server-controls), and [Railway limits](https://docs.railway.com/networking/public-networking/specs-and-limits). Confirm the locked SDK and authorized model availability before live integration.
+The app uses the Responses API through HTTPX and connects to Realtime transcription through websockets. It reserves 1 mill per live chat or provider planner selection and 30 mills per voice connection in a shared PostgreSQL ledger. Confined provider access, operator-only windows and a cumulative ceiling bound admission. Provider-reported usage and invoice totals are tracked separately. [Realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription) · [Hosted operator plan](FINAL_RELEASE_AUDIT.md)
 
 ### M1 implementation
 

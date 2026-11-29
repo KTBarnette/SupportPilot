@@ -1,0 +1,16 @@
+# Authoritative limits for the running 1 OCPU / 8 GB A2 VM.
+# Relative shares only. Do not restore the retired two-OCPU overlay
+# (hard cpus caps and a 3g database limit). Keep this file identical on the VM.
+services:
+  db:
+    cpu_shares: 768
+    mem_limit: 1536m
+  app:
+    cpu_shares: 1024
+    mem_limit: 1536m
+  proxy:
+    cpu_shares: 256
+    mem_limit: 128m
+  tunnel:
+    cpu_shares: 128
+    mem_limit: 192m

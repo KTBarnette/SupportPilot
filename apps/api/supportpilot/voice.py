@@ -15,7 +15,7 @@ from fastapi import (
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import WebSocketException
 
-from . import agent
+from . import access_jwt, agent
 from . import session_store as state
 from .config import budget_mills
 from .conversation import (
@@ -30,6 +30,7 @@ from .tools import executor as tools
 from .voice_playback import PlaybackError, spoken_excerpt, synthesize
 from .voice_provider import (
     SAMPLE_RATE,
+    TRANSCRIBE_MODEL,
     AnswerFailure,
     OpenAIVoice,
     VoiceAnswer,
@@ -311,10 +312,11 @@ class VoiceConnection:
                         except TimeoutError:
                             await self.emit("playback_error", generation=generation)
 
-    async def finish_transcript(self, text: str) -> None:
+    async def finish_transcript(self, text: str, usage: dict) -> None:
         generation = self.generation
         turn_id = self.turn_id
         self.finished_items.add(self.item_id)
+        await note(self.token, turn_id, "provider_usage", usage)
         await self.metric(turn_id, "transcription", self.transcription_started)
         self.transcription_started = None
         text = bounded_text(tools.redact(text))
@@ -352,15 +354,25 @@ class VoiceConnection:
                 self.item_id = item
                 self.phase = "transcribing"
                 if self.early_final and self.early_final[0] == item:
-                    await self.finish_transcript(self.early_final[1])
+                    await self.finish_transcript(*self.early_final[1:])
             elif kind.endswith((".completed", ".failed")) and kind.startswith(
                 TRANSCRIPT_EVENT
             ):
                 text = event.get("transcript", "")
+                raw = event.get("usage")
+                counts = {}
+                if isinstance(raw, dict):
+                    if raw.get("type") == "duration":
+                        counts = {"audio_seconds": raw.get("seconds")}
+                    elif raw.get("type") == "tokens":
+                        counts = raw
+                usage = usage_fields(
+                    counts, model=TRANSCRIBE_MODEL, source="transcription"
+                )
                 if self.phase == "committing":
-                    self.early_final = (item, text)
+                    self.early_final = (item, text, usage)
                 elif self.phase == "transcribing" and item == self.item_id:
-                    await self.finish_transcript(text)
+                    await self.finish_transcript(text, usage)
         raise VoiceProviderError
 
     async def run(self) -> None:
@@ -398,6 +410,9 @@ def bounded_text_delta(text: str) -> str:
 
 @router.websocket("/api/voice")
 async def voice(browser: WebSocket) -> None:
+    if not await access_jwt.authorized(browser.headers):
+        await browser.close(code=1008)
+        return
     token = candidate_session(browser.cookies)
     if not local_origin(browser.headers) or not token:
         await browser.close(code=1008)
