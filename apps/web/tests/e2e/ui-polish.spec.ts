@@ -58,10 +58,27 @@ test("keeps confirmation explicit and ties public tool metadata to a durable rec
   await expect(workspace.getByRole("list", { name: "Upgrade receipts" })).toHaveCount(0);
   await quote.evaluate((element) => element.scrollIntoView({ block: "center" }));
   await capture(page, "03-tool-confirmation.png");
-  await quote.getByRole("button", { name: "Confirm simulated request" }).click();
-
+  // Commit the confirmation on the server while the browser still awaits its
+  // response. The SSE receipt must survive the overlapping snapshot refresh.
+  let releaseResponse!: () => void;
+  const responseGate = new Promise<void>((resolve) => { releaseResponse = resolve; });
+  const acceptPath = "**/api/confirmations/*/accept";
+  await page.route(acceptPath, async (route) => {
+    const response = await route.fetch();
+    await responseGate;
+    await route.fulfill({ response });
+  }, { times: 1 });
   const receipt = workspace.getByRole("list", { name: "Upgrade receipts" }).getByRole("listitem");
-  await expect(receipt).toContainText("Simulated request recorded");
+  const confirmationResponse = page.waitForResponse((response) =>
+    response.request().method() === "POST" && response.url().endsWith("/accept"));
+  try {
+    await quote.getByRole("button", { name: "Confirm simulated request" }).click();
+    await expect(receipt).toContainText("Simulated request recorded");
+  } finally {
+    releaseResponse();
+  }
+  expect((await confirmationResponse).status()).toBe(200);
+  await expect(receipt).toHaveCount(1);
   await expect(trace.getByText("Simulated request recorded", { exact: true })).toBeVisible();
   await receipt.evaluate((element) => element.scrollIntoView({ block: "center" }));
   await capture(page, "04-transaction-receipt.png");
@@ -74,6 +91,7 @@ test("keeps confirmation explicit and ties public tool metadata to a durable rec
   await workspace.getByLabel("Demo verification code").fill("DEMO-01-ONLY");
   await workspace.getByRole("button", { name: "Verify workspace" }).click();
   await expect(receipt).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "How can I help?" })).toBeVisible();
   await page.getByText("Turn diagnostics", { exact: true }).click();
   await expect(page.getByText("No recent turns", { exact: true })).toBeVisible();
   await expect(trace).toHaveCount(0);

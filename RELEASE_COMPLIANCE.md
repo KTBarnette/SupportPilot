@@ -1,6 +1,6 @@
 # Loopp assessment traceability
 
-The [original assessment crosswalk](ASSESSMENT_REQUIREMENTS.md) defines these IDs. Runtime is `b1afba8`. **PASS** means the specific verification column has evidence at the stated revision. **PARTIAL** has a documented gap, **PENDING** is unexecuted, **BLOCKED** requires authorization or a dependency, and **NOT APPLICABLE** has no relevant check. Overall status for product rows includes hosted verification. Commands, report provenance and gaps are indexed in [release closure](RELEASE_CLOSURE.md). Hosted checks A–D are [defined here](HOSTED_ACCEPTANCE.md), and the [6:50 Loom script](DEMO_SCRIPT.md) maps the evidence to timed segments. The runtime column preserves prior evidence; the new candidate awaits exact CI.
+The [original assessment crosswalk](ASSESSMENT_REQUIREMENTS.md) defines these IDs. The hosted baseline is labeled `b1afba8`. **PASS** means the specific verification column has evidence at the stated revision. **PARTIAL** has a documented gap, **PENDING** is unexecuted, **BLOCKED** requires authorization or a dependency, and **NOT APPLICABLE** has no relevant check. Overall status for product rows includes hosted verification. Commands, report provenance and gaps are indexed in [release closure](RELEASE_CLOSURE.md). Hosted checks A–D are [defined here](HOSTED_ACCEPTANCE.md), and the [6:50 Loom script](DEMO_SCRIPT.md) maps the evidence to timed segments. The original product rows preserve historical evidence. The polished UI acceptance below records the current verification scope.
 
 ## Review against the original email
 
@@ -9,7 +9,7 @@ Cross-checked all 20 IDs against Loopp’s November 25 assessment invitation and
 - **Fully verified within a stated scope.** All 15 product rows have automated evidence at the pinned runtime. The two live planner orderings also passed at the pinned runtime. Source and environment template are inspected, and the prior README was exercised locally. No row is end-to-end complete for the hosted submission.
 - **Partially verified.** Live streaming, device audio and the embedding canary include earlier-commit evidence. Prompt diagnostics expose redacted profiles and timings. Do not claim full provider usage coverage, general calibration from one canary, or a successful speaker-route barge-in on the hosted candidate.
 - **Awaiting hosted verification.** All 15 product behaviors need the applicable hosted checks. Source and README access also need a clean reviewer session. Record the live provider chat profile and grounded voice profile separately.
-- **Release blockers.** Candidate CI and deployment evidence, live cancellation response, physical microphone and speaker interruption, cross-mode continuity, independent reviewer login and budget, Loom playback and the three verified links. The final source repository remains private and submission remains a draft.
+- **Release blockers.** Exact polished-candidate hosted CI and deployment evidence, live cancellation response, physical microphone and speaker interruption, cross-mode continuity, independent reviewer login and budget, Loom playback and the three verified links. The final source repository remains private and submission remains a draft.
 
 | ID and requirement | Implementation and automated evidence | Local human evidence | Live provider evidence | Hosted / overall | Demo and remaining limitation |
 |---|---|---|---|---|---|
@@ -33,6 +33,28 @@ Cross-checked all 20 IDs against Loopp’s November 25 assessment invitation and
 | DEL-03 · Independent live demo URL | Runtime app and DB, production HTTPS automation PASS at exact head. New cloud Compose static checks recorded separately. | PASS local TLS only. | PARTIAL local evidence split across candidate history. | PASS Gate 1 for the operator URL; blocked C/D for independent live review | Show the verified URL in the reviewer context. |
 | DEL-04 · 5–8 minute screen + webcam Loom | Timed 6:50 script. | PENDING full recording and clean playback. | See UI/ORCH rows for historical capture. | BLOCKED D / BLOCKED | Entire script. Confirm screen, webcam, audio, access and timing. |
 | DEL-05 · Delivery of all three artifacts | [Submission checklist](SUBMISSION.md), pinned links and draft plan. | PENDING final independent link checks. | NOT APPLICABLE. | BLOCKED D / BLOCKED | Verify all three links and obtain explicit send approval. |
+
+## November 29 polished UI acceptance
+
+Local Chromium ran against the static export from `e7dd387c7a6804a2018de44cfd235cec86cf2c46` on Node 26.13.1 and Playwright 1.65.1. The acceptance follow-up adds the controlled receipt regression and delivery records. The shipped app code matches that tested revision.
+
+| Assessment area | Acceptance evidence | Open for delivery |
+| --- | --- | --- |
+| Streaming and live status · UI-01/02, RES-01 | M2 partials, progress, cancellation and refresh PASS with a provider fixture. Gate 1 authenticated SSE and progress and earlier live chat are retained. | Capture exact-release paid deltas, cancellation result and clean reload in Gate 2. |
+| Voice and session continuity · UI-03/04/05, RES-03 | Base synthetic media and M5 real WSS/AudioWorklet integration PASS. M7 independent sessions and M4 workspace-switch trace/history/receipt privacy PASS. Historical physical audio is retained. | Exact-release real mic, partial/final transcription, audible speaker interruption and bidirectional recall. |
+| RAG and escalation · RAG-01/02/03 | M3 browser citations, scope denial and clarification PASS. Retained 36-case deterministic evaluation includes insufficient-evidence handoff. Gate 1 real HTTPS confirms effective invoice citation and weather escalation. | Capture the effective policy revision in the final take. Broader live embedding recall remains unverified. |
+| Tools, safeguards and receipts · ORCH-01/02/03, RES-02 | M4 PASS for 30 acceptance cases, mocked alternate planner orders, three isolated reviewer fixtures, explicit approval, idempotency and failures. Browser PASS with confirmation committed before the HTTP response, one visible receipt, same ID after reload and no prior-workspace trace or receipt after switching. | Gate 2 provider-directed trace and approved reviewer fixture run. |
+| Engineering drawer · OBS-01 | M4 and M6 PASS for real local timings, scoped prompt and tool trace, unavailable fields and mocked usage/cost. Screens reviewed at 1440 × 1000. Default Chromium browser checks ran at 1280 × 720. | Record exact-release provider-reported tokens and separately labeled estimates during Gate 2. |
+| Source and hosting · DEL-01/02/03 | Local export and Compose profiles verified. Exact `f4fac16` hosted CI passed all five jobs with 69 backend and 25 browser passes. Gate 1 operator-only HTTPS is live on the earlier baseline. | Pin the delivery ref, complete the approved cutover and prove independent reviewer access. |
+| Loom and email · DEL-04/05 | Timed run sheet and draft complete. | Record and verify 5–8 minute playback, confirm all three links, obtain publication and send approvals. |
+
+### Commands and results
+
+- **Local deterministic/mocked browser** — `npm run test:e2e -- <specs> --workers=1` with the matching `SUPPORTPILOT_BASE_URL` and base or M2–M7 Compose override, with no env file or key. Base 12, M2 6, M3 2, M4 3, M5 1, M6 1 and M7 2 passed (**27 unique checks**). The base filename filter also selected the integrated voice case, which skipped there and passed under M5. The controlled receipt test ran in the final M4 pass.
+- **Local deterministic backend integration** — M4 `readiness_regression.py` and `m4_evaluate.py` passed in a fresh disposable project, including the existing mock-planner and reviewer replay tests. Running browser and evaluator receipt scenarios against reused fixtures encountered the expected duplicate-action guard. Isolated fresh volumes passed. Parallel profile creation hit Docker's local network-pool limit; serial profile results supersede it.
+- **Local frontend** — `npm run lint`, `npm run typecheck`, `NEXT_TELEMETRY_DISABLED=1 npm run build` and `git diff --check` passed. The prior production export was reused for browser acceptance. Lint and types were rerun with the updated regression.
+- **Retained hosted CI** — `gh run view 46310970458` confirmed success at exact `f4fac16`. The backend implementation, database migrations and production configuration match the polished source. Hosted CI and ARM64 image evidence apply to their stated source and image only. [Hosted CI](https://github.com/KTBarnette/SupportPilot/actions/runs/46310970458)
+- **Manual/live read-only** — Inspected the cited-answer and receipt screenshots and checked production with HTTPS, strict-host-key SSH, filtered Docker inspection and read-only PostgreSQL. No paid provider checks ran during final acceptance. Physical audio and exact hosted provider metrics remain Gate 2. [Release audit](FINAL_RELEASE_AUDIT.md#november-29-final-acceptance) · [Recording script](DEMO_SCRIPT.md)
 
 ## Candidate evidence checkpoints
 

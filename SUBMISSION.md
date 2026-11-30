@@ -1,6 +1,14 @@
 # Submission package
 
-Draft only. Operator-only [SupportPilot HTTPS](https://supportpilot.kylebarnette.app/) has passed Gate 1. Reviewer access, the final source ref and Loom playback are pending. Loopp’s original assessment email asks for a reply with the repository, live demo and 5–8 minute Loom within seven days. Reply to the original thread after all gates and explicit send authorization.
+**NO-GO for submission.** Operator-only [SupportPilot HTTPS](https://supportpilot.kylebarnette.app/) passed Gate 1 on the deployed baseline. The polished source has passed local browser acceptance. Cutover, Gate 2 recording, independent reviewer access and Loom playback remain open. Loopp’s original assessment email asks for a reply with the repository, live demo and 5–8 minute Loom within seven days.
+
+## Submission checklist
+
+- [ ] Pin the approved source SHA and verify it matches the deployed image and recorded footage.
+- [ ] Complete the financial and digest-specific security gates, then record zero-spend cutover acceptance and the separate bounded Gate 2 result. [Release audit](FINAL_RELEASE_AUDIT.md)
+- [ ] Approve reviewer access and timing, then independently verify repository access, hosted chat/voice/action flows and Loom playback from the intended access contexts.
+- [ ] Replace all placeholders in the draft, including the reviewer guide. Confirm the approved sharing settings and exact link destinations.
+- [ ] Obtain explicit publication and send authorization. Reply to the original Loopp thread and retain the sent-message record.
 
 ## Verify the three links independently
 

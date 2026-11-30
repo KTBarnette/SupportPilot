@@ -1,8 +1,20 @@
 # SupportPilot final engineering and release audit
 
-**Release verdict — NO-GO for reviewer handoff and submission.** The existing OCI deployment is healthy and passed Gate 1 for operator-only, zero-spend access. The release proposal is local. It requires exact-candidate CI, a separately authorized deployment and zero-spend smoke, Gate 2 approval and live evidence, and an independently tested reviewer window.
+## November 29 final acceptance
 
-Audit date is November 29, 2026 Central. The checkout starts at `78fc92c5a94162012e73419bd42ef41c85ec6b8a` on `codex/release-engineering-closure`, one commit ahead of its remote. Preserve `main` and the existing OCI A2 ARM64 instance. The deploy target is the existing `supportpilot-cloud` project in `us-chicago-1`. [Gate 1 browser evidence](GATE1_RESULTS.md) · [Cursor handoff](CURSOR_ENGINEERING_HANDOFF.md) · [Authorization record](PUBLIC_RELEASE_AUTHORIZATION.md)
+| Decision | Status |
+| --- | --- |
+| Recording | **GO for offline rehearsal. NO-GO for the final submission take.** The polished candidate passed browser acceptance. Current live speech, audible speaker interruption, provider usage and exact-release footage require separately authorized Gate 2. |
+| Production deployment | **NO-GO.** The staged ARM64 candidate `f4fac161cae298fa60977c98f88ea84ddc9a6967` passed exact hosted CI. Applicable OCI credit coverage and written exact-image security decisions remain open. |
+| Submission | **NO-GO.** Requires production and Gate 2 acceptance, independently verified reviewer access, Loom and all three links, and explicit send approval. |
+
+The tested polished source is `e7dd387c7a6804a2018de44cfd235cec86cf2c46` on local `codex/ui-polish`. Its diff from the staged candidate is confined to the frontend and browser tests. The private remote release branch still points to `f4fac16`, and remote `main` points to `1aabcf1`. Existing build, scan and conditional cutover evidence applies to `f4fac16`. Using the polished UI in the hosted demo requires exact-candidate hosted CI, an ARM64 build and scan, updated digest decisions and authorization for the polished artifact. [Hosted CI on f4fac16](https://github.com/KTBarnette/SupportPilot/actions/runs/46310970458) · [Local acceptance and requirement matrix](RELEASE_COMPLIANCE.md#november-29-polished-ui-acceptance)
+
+**Current production, read-only.** Strict-host-key SSH confirmed healthy app image `sha256:2347dbaa91cf1ee8daee34a3f333a74234bcef927be8defd811df7ed8fab404a`, labeled `b1afba8ba12f463d01f1db1c0d87fcfba78377b3` with release patches. All four services were running with CPU shares and memory limits still unset. A read-only query returned three receipts and ledger `0|0|0`. The app reported provider key absent. An unauthenticated HTTPS request returned 302 with successful TLS verification. Gate 1's authenticated browser acceptance is retained for that baseline. [Gate 1](GATE1_RESULTS.md)
+
+**Minimum remaining production actions.** Renew the scoped OCI session or obtain Oracle account evidence of usable credit and expiry through cleanup. The prior preflight recorded $0.48 accrued gross, $18.19 modeled total and $6.81 headroom under the $25 ceiling. The Free Trial subscription expiration was confirmed and usable credit remained unknown. Record scoped written remediation or acceptance against the chosen image digest. The latest staged-candidate register keeps 137 app findings in scope including eight high CVEs, identifies the inherited PostgreSQL layer, and documents the inactive native libraries in the verified connector. The authenticated Cloudflare roster and DNS target and OCI NSG were already checked. After clearance, follow the existing maintenance and rollback procedure with the resource overlay, preserved database and fresh backup if state has changed. Require authenticated HTTP/WSS JWT, SSE, isolation, receipt/replay and zero-spend checks before opening a separately approved Gate 2 window. [Cloud runbook](CLOUD_RUNBOOK.md) · [Gate 2](GATE1_RESULTS.md#gate-2-execution-plan)
+
+The sections below retain the earlier release audit and its historical checkpoints.
 
 ## Origin-side JWT validation
 
