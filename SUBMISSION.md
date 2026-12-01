@@ -1,6 +1,6 @@
 # Submission package
 
-**NO-GO for submission and final live recording.** The operator-only [SupportPilot HTTPS](https://supportpilot.kylebarnette.app/) baseline is deployed at `86b0894` with zero provider allowance. Keep the rehearsal separate from final footage. Gate 2 live capture, independent reviewer access, and Loom playback remain open. Loopp asks for the repository, hosted demo and a 5–8 minute Loom.
+**NO-GO for submission and final live recording.** Operator-only [SupportPilot HTTPS](https://supportpilot.kylebarnette.app/) runs the recovery app at `a671e6b` with zero provider allowance. Keep the rehearsal separate from final footage. Authenticated browser smoke, the authorized Gate 2 live capture, independent reviewer access, and Loom playback remain open. Loopp asks for the repository, hosted demo and a 5–8 minute Loom.
 
 ## Submission checklist
 
