@@ -2,6 +2,15 @@
 
 The [cloud deployment runbook](CLOUD_RUNBOOK.md) is the current operator path. This page preserves the local production rehearsal and the earlier Railway configuration for reference. A Railway deployment would require its own authorization, cost decision and edge verification.
 
+## Production recovery
+
+The deployed baseline is `86b089466b6c5c41440060601afe0fe31b8a6455`. The recovery changes cover policy phrasing and a browser reload path for failed session startup. If a page retained across Cloudflare session expiry says the conversation or access is unavailable, reload it and complete the existing Cloudflare login. Then unlock the app if prompted.
+
+1. Build the ARM64 app from the exact approved recovery source commit. Record its image ID and digest-specific scan disposition. Keep the accepted app image ID as the rollback target. The reviewed recovery changes require no schema migration, new service, or ingress rule.
+2. After deployment approval, use the existing `supportpilot-cloud` project, `review.env`, `compose.yml`, `oci-limits.yml`, and the accepted image overlay. Apply a final override for the approved app image only. Confirm the rendered configuration quietly and recreate only `app` with `--no-build --pull never --no-deps --wait`. Preserve the database volume, proxy, tunnel, and current access policy.
+3. Keep provider flags and admission cap at zero. Use real Chrome to confirm Cloudflare login, app unlock, the event stream, policy citation, and the independent-session boundary. Compare the database ledger and receipt counts with the pre-deploy snapshot.
+4. If checks fail, remove the candidate override and recreate only `app` with the accepted baseline overlay and the same Compose options. Verify readiness, browser admission, and unchanged data. Use the separately [approved Gate 2 procedure](GATE1_RESULTS.md#gate-2-execution-plan) for live provider access and restore the approved zero-spend image and profile afterward.
+
 ## Local production rehearsal
 
 Run from the release candidate in a clean checkout. This test uses the real production profile, passwords in the disposable fixture, self-signed loopback HTTPS, and deterministic response/transcription paths. The temporary certificates are ignored and excluded from the image.

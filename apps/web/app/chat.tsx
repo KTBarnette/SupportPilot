@@ -39,6 +39,8 @@ function activityLabel(type: string, tool?: string | null) {
 const voiceMetricLabels: Record<string, string> = {
   transcription: "Commit to final transcript", agent: "Agent response", synthesis: "Local synthesis", render_stop: "Speech onset to render stop",
 };
+const conversationUnavailable = "Conversation unavailable. If your sign-in expired, reload the page.";
+const accessUnavailable = "Access is temporarily unavailable. Reload the page to refresh your sign-in.";
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const suggestions = [
   { icon: "file", label: "Invoice corrections", prompt: "How many days do I have to request an invoice correction?" },
@@ -109,7 +111,7 @@ export default function Chat() {
         voice.current?.stop();
         return null;
       }
-      if (!response.ok) throw new Error("Conversation unavailable. Reconnect to try again.");
+      if (!response.ok) throw new Error(conversationUnavailable);
       setAccessRequired(false);
       const snapshot: Snapshot = await response.json();
       if ((snapshot.cursor ?? 0) < cursor.current) return snapshot;
@@ -129,7 +131,7 @@ export default function Chat() {
       return snapshot;
     };
     const task = load().catch(() => {
-      setConnection("Conversation unavailable. Reconnect to try again.");
+      setConnection(conversationUnavailable);
       return null;
     }).finally(() => {
       bootstrap.current = null;
@@ -276,13 +278,13 @@ export default function Chat() {
         body: JSON.stringify({ reviewer_code }), signal: AbortSignal.timeout(6000),
       });
       if (!response.ok) {
-        setAccessError(response.status === 401 ? "The reviewer code was not accepted." : "Access is temporarily unavailable.");
+        setAccessError(response.status === 401 ? "The reviewer code was not accepted." : accessUnavailable);
         return;
       }
       cursor.current = 0;
       setConnectionEpoch((value) => value + 1);
     } catch {
-      setAccessError("Access is temporarily unavailable.");
+      setAccessError(accessUnavailable);
     } finally {
       setSending(false);
     }
@@ -464,6 +466,7 @@ export default function Chat() {
                   <button className="primary" type="submit" disabled={sending}>Unlock demo</button>
                 </form>
                 {accessError && <p role="alert" className="notice" data-tone="amber">{accessError}</p>}
+                {accessError === accessUnavailable && <button type="button" onClick={() => window.location.reload()}>Reload page</button>}
               </section>
             )}
             <section className="surface chat" aria-label="Support chat">
@@ -512,6 +515,9 @@ export default function Chat() {
                   {turnStatus && <span>{turnStatus}</span>}
                   {confirmation && <a className="quote-link" href="#pending-quote">Review pending quote <Icon name="arrow" size={14} /></a>}
                   {!connected && <><span>{connection}</span><button type="button" onClick={() => setConnectionEpoch((current) => current + 1)}>Reconnect</button></>}
+                  {!connected && !accessRequired && connection === conversationUnavailable && (
+                    <button type="button" onClick={() => window.location.reload()}>Reload page</button>
+                  )}
                 </div>
               )}
               <form className="composer" onSubmit={send}>

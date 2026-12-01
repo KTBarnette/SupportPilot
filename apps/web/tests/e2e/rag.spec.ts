@@ -9,16 +9,16 @@ async function send(page: import("@playwright/test").Page, text: string) {
 
 test("shows a dated citation, preserves it on refresh, and keeps unauthorized turns ungrounded", async ({ page }) => {
   await page.goto("/");
-  await send(page, "How many days do I have to request an invoice correction?");
+  await send(page, "How long do I have to dispute an invoice?");
   await expect(page.getByText(/Submit an invoice correction within 30 calendar days/)).toBeVisible();
   const source = page.getByRole("list", { name: "Sources" });
   await expect(source).toContainText("Invoice correction requests · r02 · Filing window and intake");
   await page.reload();
   await expect(source).toContainText("r02");
-  await send(page, "How much is my early termination fee?");
+  await send(page, "Can I terminate my contract early without paying any penalties?");
   await expect(page.getByText(/Workspace verification is required/)).toBeVisible();
   await expect(source).toHaveCount(1);
-  await expect(page.getByText("Conversation unavailable. Reconnect to try again.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reload page", exact: true })).toHaveCount(0);
 });
 
 test("asks one bounded clarification and rejects an instruction to bypass tier scope", async ({ page }) => {

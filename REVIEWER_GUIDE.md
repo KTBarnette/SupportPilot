@@ -4,7 +4,9 @@ SupportPilot answers synthetic B2B support questions, shares a conversation acro
 
 ## Open the demo
 
-Use the HTTPS URL supplied with the final submission in desktop Chrome. The hosted app has passed operator access checks. Reviewer access is available only during an approved window. Sign in with Cloudflare Access email OTP for the approved reviewer address, then the privately supplied **Reviewer access code** and **Unlock demo**. The OTP proves the Cloudflare identity. The shared app admission code and public synthetic verification code are separate from your individual Access OTP. The [offline setup](README.md#run-the-offline-demo) works without a provider key and exercises chat, grounding and tools. For source inspection, use the [pinned runtime tree](https://github.com/KTBarnette/SupportPilot/tree/b1afba8ba12f463d01f1db1c0d87fcfba78377b3).
+Use the HTTPS URL supplied with the final submission in desktop Chrome. Reviewer access is available during your approved window. Sign in to Cloudflare Access with the one-time code for your approved email address. Then enter the privately supplied **Reviewer access code** and select **Unlock demo**. Wait for **Connected** and **Event stream connected**. Workspace verification is a separate step below.
+
+If an open page shows **Conversation unavailable** or **Access is temporarily unavailable**, reload Chrome and complete Cloudflare sign-in if prompted. If the app says the reviewer code was not accepted after a fresh sign-in, contact the operator through the approved private channel. Use the exact source tree linked in the final submission. The [offline setup](README.md#run-the-offline-demo) exercises chat, grounding and tools without a provider key.
 
 ## Try the main flow
 

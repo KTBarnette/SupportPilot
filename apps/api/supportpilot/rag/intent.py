@@ -50,13 +50,20 @@ def classify(question, account):
         return Intent("access", "access.alias_insufficient")
     if re.search(r"sign[- ]in|suspicious|unauthorized access", q):
         return Intent("security", "security.intake")
-    if "invoice" in q and ("correct" in q or "window" in q):
+    if "invoice" in q and (
+        "correct" in q or "window" in q or re.search(r"\bdisput(?:e[ds]?|ing)\b", q)
+    ):
         return Intent("billing_correction", "invoice.window")
     if "refund" in q:
         return Intent("refund", "refund.intake")
     if "incident" in q or "platform status" in q:
         return Intent("incident", "incident.status")
-    if "termination" in q or "early-exit" in q or "early exit" in q:
+    if (
+        "termination" in q
+        or "early-exit" in q
+        or "early exit" in q
+        or re.search(r"\bterminate\b[^.!?]*\bcontract\b", q)
+    ):
         if not account:
             return handoff("verification_required", "account_support")
         if account["verified_role"] != "owner":

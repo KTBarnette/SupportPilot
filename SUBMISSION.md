@@ -1,11 +1,11 @@
 # Submission package
 
-**NO-GO for submission.** Operator-only [SupportPilot HTTPS](https://supportpilot.kylebarnette.app/) passed Gate 1 on the deployed baseline. The polished source has passed local browser acceptance. Cutover, Gate 2 recording, independent reviewer access and Loom playback remain open. Loopp’s original assessment email asks for a reply with the repository, live demo and 5–8 minute Loom within seven days.
+**NO-GO for submission and final live recording.** The operator-only [SupportPilot HTTPS](https://supportpilot.kylebarnette.app/) baseline is deployed at `86b0894` with zero provider allowance. Keep the rehearsal separate from final footage. Gate 2 live capture, independent reviewer access, and Loom playback remain open. Loopp asks for the repository, hosted demo and a 5–8 minute Loom.
 
 ## Submission checklist
 
 - [ ] Pin the approved source SHA and verify it matches the deployed image and recorded footage.
-- [ ] Complete the financial and digest-specific security gates, then record zero-spend cutover acceptance and the separate bounded Gate 2 result. [Release audit](FINAL_RELEASE_AUDIT.md)
+- [ ] Record digest-specific acceptance for any approved recovery image. Verify the zero-spend production baseline and then run the separately authorized Gate 2 walkthrough. [Deployment and rollback](DEPLOYMENT.md#production-recovery)
 - [ ] Approve reviewer access and timing, then independently verify repository access, hosted chat/voice/action flows and Loom playback from the intended access contexts.
 - [ ] Replace all placeholders in the draft, including the reviewer guide. Confirm the approved sharing settings and exact link destinations.
 - [ ] Obtain explicit publication and send authorization. Reply to the original Loopp thread and retain the sent-message record.
