@@ -51,7 +51,9 @@ class ScopedEventStream(StreamingResponse):
             sequence = int(body.split(b"\n", 1)[0][4:])
             try:
                 async with asyncio.timeout(0.5):
-                    async with state.store.replay_current(self.token, sequence) as current:
+                    async with state.store.replay_current(
+                        self.token, sequence
+                    ) as current:
                         if not current:
                             raise ReplayInterrupted(reset=True)
                         await send(message)
@@ -62,11 +64,13 @@ class ScopedEventStream(StreamingResponse):
         try:
             await super().stream_response(fenced_send)
         except ReplayInterrupted as exc:
-            await send({
-                "type": "http.response.body",
-                "body": b"event: reset\ndata: {}\n\n" if exc.reset else b"",
-                "more_body": False,
-            })
+            await send(
+                {
+                    "type": "http.response.body",
+                    "body": b"event: reset\ndata: {}\n\n" if exc.reset else b"",
+                    "more_body": False,
+                }
+            )
 
     async def __call__(self, scope, receive, send):
         if not config.production():
@@ -110,12 +114,39 @@ def voice_enabled():
 
 
 def chat_enabled():
-    if rag.mode() == "offline":
-        return True
+    return rag.mode() == "offline" or live_chat_enabled()
+
+
+def live_chat_enabled():
     return (
         config.paid_enabled()
         and os.getenv("SUPPORTPILOT_LIVE_CHAT") == "1"
         and bool(os.getenv("OPENAI_API_KEY"))
+    )
+
+
+PUBLIC_SUPPORT_DRAFT = re.compile(
+    r"(?:please )?(?:(?:give|show) me|can you (?:give me|draft|write|list)|"
+    r"draft|write|list|create|suggest|provide)"
+    r"(?: (?:a|an|some|one|two|three|four|five|six|seven|eight|nine|ten|[1-9]|10))?"
+    r"(?: more)?(?: (?:fictional|sample|example|generic|illustrative))?"
+    r" (?:support|help desk|helpdesk) tickets?(?: (?:titles?|templates?|examples?))?"
+    r"(?: with (?:a )?(?:short |brief )?(?:explanations?|descriptions?)(?: for each)?)?"
+    r"[.!?]?",
+    re.IGNORECASE,
+)
+PUBLIC_SUPPORT_GUIDANCE = re.compile(
+    r"how (?:do|should|can) i (?:write|draft|format|structure) "
+    r"(?:a |an )?(?:clear |good |helpful )?(?:support|help desk|helpdesk) ticket[.!?]?",
+    re.IGNORECASE,
+)
+
+
+def public_support_prompt(text):
+    question = " ".join((text or "").split())
+    return bool(
+        PUBLIC_SUPPORT_DRAFT.fullmatch(question)
+        or PUBLIC_SUPPORT_GUIDANCE.fullmatch(question)
     )
 
 
@@ -227,11 +258,36 @@ async def run_chat(token, turn_id, key):
             if messages is None:
                 return
             response = await agent.reply(token, turn_id, messages, key)
-            if response is not None:
+            if rag.mode() == "offline" and response is None:
+                raise AnswerFailure(
+                    "no_text", "Support could not resolve this request."
+                )
+            public_draft = (
+                rag.mode() == "offline"
+                and live_chat_enabled()
+                and response is not None
+                and response.policy is not None
+                and response.policy.reason == "out_of_scope"
+                and messages[-1]["role"] == "user"
+                and public_support_prompt(messages[-1]["content"])
+            )
+            if response is not None and not public_draft:
                 if not response.cancelled:
                     await duration()
                     await response.publish(state.store, token, turn_id)
                 return
+            if public_draft:
+                # Public drafting needs only the submitted prompt, not the workspace history.
+                messages = messages[-1:]
+                await note(
+                    token,
+                    turn_id,
+                    "prompt_profile",
+                    {
+                        "profile": "public_support_drafting_v1",
+                        "context_messages": len(messages),
+                    },
+                )
             full = ""
             counts = {}
             async with aclosing(
@@ -290,7 +346,11 @@ async def create_turn(turn: TurnRequest, request: Request, response: Response):
             turn.id,
             "chat",
             text,
-            reserve_chat=rag.mode() != "offline",
+            reserve_chat=rag.mode() != "offline"
+            or (
+                live_chat_enabled()
+                and (public_support_prompt(text) or turn.retry_of is not None)
+            ),
             retry_of=turn.retry_of,
         )
     except state.RetryUnavailable as exc:

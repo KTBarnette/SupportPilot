@@ -26,10 +26,10 @@ Hosted reviewers each receive an unused synthetic fixture after that release can
 | `pro-missing` | `DEMO-05-ONLY` | Owner with missing agreement. The upgrade question escalates to contract support without a quote or receipt. |
 | `pro-member` | `DEMO-08-ONLY` | Member. The upgrade flow requires a verified owner. |
 
-## Exercise the live profiles
+## Exercise streaming and voice in the integrated demo
 
-1. In your scheduled window, open desktop Chrome on the approved hostname. Your operator enables a two-turn streaming profile first. Ask for six fictional support titles with one sentence each and watch text arrive before the reply ends. For your second turn ask for another six and select **Cancel** after the first partial. Refresh and check that the cancelled turn has no final reply.
-2. Wait for the operator to switch to grounded voice and tools. Verify your assigned workspace. Check the invoice correction citation and weather escalation in chat, then type “Remember my fictional chat reference is amber.”
+1. During the live demo window, ask “Give me six fictional support ticket titles with a short explanation for each.” Watch text arrive before the reply ends. The same profile handles grounded and workspace-sensitive requests from the main flow above.
+2. Verify your assigned synthetic workspace if needed. Check the invoice correction citation and weather escalation in chat, then type “Remember my fictional chat reference is amber.”
 3. Select **Start voice** once. Allow the site microphone and listen on the selected speakers. Ask the invoice correction question aloud. While its audio is still playing, say “What is my fictional chat reference?” Listen for the old reply to stop and for the new spoken answer “amber.” Look for waveform feedback, a partial transcript and one final turn per utterance.
 4. Say “Remember my fictional voice reference is cobalt,” then “Can I move to Enterprise, and what fee applies?” Check the pending quote and its sources. Say “Yes” and check there is still no receipt. Stop voice and type “What is my fictional voice reference?” Check for “cobalt,” select **Confirm simulated request** once, and refresh to verify the same receipt. Use the same tab throughout the flow.
-5. The window admits one voice connection up to 75 seconds and one provider-planned quote. If the microphone fails, the connection closes or the quote expires, preserve what you observed and contact the operator before retrying.
+5. Each voice connection lasts up to 75 seconds and draws from a shared admission budget. If the microphone fails, the connection closes or the quote expires, preserve what you observed and contact the operator before retrying.

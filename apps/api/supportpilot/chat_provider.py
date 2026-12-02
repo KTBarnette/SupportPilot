@@ -15,6 +15,12 @@ from .voice_provider import (
 )
 
 CHAT_TOKENS = 384
+CHAT_INSTRUCTIONS = (
+    SUPPORT_INSTRUCTIONS
+    + " If asked for generic support-ticket guidance, titles, or templates, provide "
+    "clearly illustrative examples. Examples must not assert product policies or "
+    "describe real tickets or accounts."
+)
 
 
 async def stream_answer(
@@ -29,7 +35,7 @@ async def stream_answer(
                 headers={"Authorization": f"Bearer {key}"},
                 json={
                     "model": ANSWER_MODEL,
-                    "instructions": SUPPORT_INSTRUCTIONS,
+                    "instructions": CHAT_INSTRUCTIONS,
                     "input": messages,
                     "max_output_tokens": CHAT_TOKENS,
                     "reasoning": {"effort": "none"},
